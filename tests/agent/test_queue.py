@@ -252,6 +252,18 @@ class TestReadyInboundForConversation:
         assert not q.has_ready_pending_inbound(scope_id="discord:dm:1", channel="discord")
         assert not q.has_ready_pending_inbound(scope_id=None, channel="system")
 
+    def test_worker_results_never_count(self, tmp_path):
+        # A worker turn has no scope, so without the channel exclusion a second
+        # worker's result would preempt the turn handling the first one.
+        q = PersistentPriorityQueue(tmp_path / "q")
+        q.put(InboundMessage(
+            channel="worker", content="[Worker Task Result]", priority=0,
+            sender="system", metadata={"worker_label": "w2"},
+        ))
+
+        assert not q.has_ready_pending_inbound(scope_id=None, channel="worker")
+        assert q.take_ready_pending_inbound(scope_id=None, channel="worker") == []
+
     def test_take_moves_matching_messages_to_active_in_order(self, tmp_path):
         q = PersistentPriorityQueue(tmp_path / "q")
         q.put(self._scoped("first", "discord:dm:1"))

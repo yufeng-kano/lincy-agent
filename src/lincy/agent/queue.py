@@ -361,8 +361,12 @@ class PersistentPriorityQueue:
 
         A scope (Discord DM / channel, Gmail thread, ...) is the exact
         conversation; without one the whole channel counts (cli).
+
+        Worker results never count: each one reports a different task, so
+        folding one into the turn that handles another would cancel that
+        turn's pending tool calls for an unrelated result.
         """
-        if not isinstance(msg, InboundMessage) or msg.channel == "system":
+        if not isinstance(msg, InboundMessage) or msg.channel in ("system", "worker"):
             return False
         if scope_id is not None:
             return msg.metadata.get("scope_id") == scope_id

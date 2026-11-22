@@ -23,10 +23,11 @@ brain prompt（`workspace/templates/kernel/agents/brain/prompts/system.md` 的�
 | Discord DM | `discord:dm:{user_id}` |
 | Discord guild 頻道 | `discord:channel:{channel_id}`（頻道內任何人發言都算） |
 | Gmail | `gmail:thread:{thread_id}`，缺 thread 時 `gmail:sender:{email}` |
-| cli、worker | 無 scope，比對整個 channel |
-| system | 永不觸發 |
+| cli | 無 scope，比對整個 channel |
+| system、worker | 永不觸發 |
 
-- scope resolver 算不出 scope 的訊息（例如 cli、worker）不寫 `scope_id`，退回比對整個 channel。
+- scope resolver 算不出 scope 的訊息（cli）不寫 `scope_id`，退回比對整個 channel。
+- worker 結果每則回報的是不同任務，不算同一對話：處理某個 worker 結果時進來的另一個 worker 結果等下一輪，不取消進行中的 tool call。
 - `PersistentPriorityQueue.has_ready_pending_inbound` 與 `take_ready_pending_inbound` 只看 in-memory ready queue：delayed 訊息、其他 channel、system 訊息不算。
 - 跨 channel 不觸發：處理 cli 訊息時進來的 worker 結果或 Discord 訊息，等下一輪。
 
