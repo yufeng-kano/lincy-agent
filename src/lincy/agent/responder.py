@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import logging
 from typing import TYPE_CHECKING
@@ -21,6 +22,7 @@ from ..llm.base import LLMClient
 from ..llm.schema import Message, ToolCall, ToolDefinition
 from ..memory import is_failed_memory_edit_result, summarize_memory_edit_failure
 from ..tools import ToolRegistry
+from ..tools.registry import ToolResult
 from .run_helpers import (
     _debug_print_responder_output,
     _emit_reasoning_block_if_needed,
@@ -72,8 +74,6 @@ class _CommonGroundTurnDebug:
 
 def _is_error_tool_result(result: object) -> bool:
     """Return True when a tool result is an error ToolResult."""
-    from ..tools.registry import ToolResult
-
     return isinstance(result, ToolResult) and result.is_error
 
 
@@ -196,8 +196,6 @@ def _maybe_defer_tool_round_for_skills(
     injected = skill_registry.build_injected_guides(requirements)
     if not injected:
         return None
-
-    from ..tools.registry import ToolResult
 
     deferral_text = build_skill_deferral_text(
         missing_skill_names=[item.skill_name for item in injected],
@@ -327,8 +325,6 @@ def _run_responder(
         # Submit concurrent-safe calls to thread pool.
         concurrent_results: dict[str, object] = {}
         if concurrent_calls:
-            from concurrent.futures import ThreadPoolExecutor
-
             with ThreadPoolExecutor(max_workers=len(concurrent_calls)) as pool:
                 futures = {
                     pool.submit(registry.execute, tc): tc
@@ -349,8 +345,6 @@ def _run_responder(
                 on_pending=on_cancel_pending,
             )
             if not registry.has_tool(tool_call.name):
-                from ..tools.registry import ToolResult
-
                 result = ToolResult(
                     f"Error: Unknown tool '{tool_call.name}'",
                     is_error=True,
@@ -370,8 +364,6 @@ def _run_responder(
                 and preempt_count < max_preempts
                 and check_preempt()
             ):
-                from ..tools.registry import ToolResult as _TR
-
                 preempt_count += 1
                 preempted = True
                 logger.info(
@@ -385,7 +377,7 @@ def _run_responder(
                 )
                 # Fill cancelled results for this and remaining sequential calls.
                 for remaining in sequential_calls[tc_idx:]:
-                    cancel_result = _TR(
+                    cancel_result = ToolResult(
                         "Error: preempted — new message arrived; action cancelled.",
                         is_error=True,
                     )
@@ -404,8 +396,6 @@ def _run_responder(
                 on_before_tool_call(tool_call)
 
             if state_commit_tracker.should_block(tool_call):
-                from ..tools.registry import ToolResult
-
                 repeated_state_commit_this_round = True
                 result = ToolResult(
                     _state_commit_tool_repeat_warning(tool_call.name),
@@ -425,8 +415,6 @@ def _run_responder(
                 continue
 
             if read_only_state_tool_tracker.should_block(tool_call):
-                from ..tools.registry import ToolResult
-
                 repeated_read_only_state_tool_this_round = True
                 result = ToolResult(
                     _read_only_state_tool_repeat_warning(tool_call.name),
