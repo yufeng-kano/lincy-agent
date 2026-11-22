@@ -141,16 +141,15 @@ def create_worker_tool(
     runner: WorkerRunner,
     agent_os_dir: Path,
     counter: WorkerCounter,
-    queue: "PersistentPriorityQueue | None" = None,
+    queue: "PersistentPriorityQueue",
     max_concurrent: int = 2,
     controls: WorkerControlRegistry | None = None,
 ) -> Callable[..., str]:
     """Create worker tool callable bound to a WorkerRunner.
 
-    When *queue* is provided the task runs in a background thread and the
-    result is injected into the queue as an ``InboundMessage``; the tool
-    returns immediately with a dispatch confirmation.  When *queue* is
-    ``None`` the task runs synchronously (test/direct call compatibility).
+    The task runs in a background thread and the result is injected into
+    *queue* as an ``InboundMessage``; the tool returns immediately with a
+    dispatch confirmation.
 
     Concurrency is capped by *max_concurrent*; excess dispatches return
     ``[WORKER BUSY]`` instead of queuing.
@@ -160,22 +159,6 @@ def create_worker_tool(
     """
     slots = threading.BoundedSemaphore(max_concurrent)
     control_registry = controls if controls is not None else WorkerControlRegistry()
-
-    def _run(
-        prompt: str,
-        file_list: list[str] | None,
-        turns_override: int | None,
-        worker_label: str,
-        control: WorkerControl | None = None,
-    ) -> WorkerResult:
-        return runner.run(
-            prompt,
-            context_files=file_list,
-            max_turns_override=turns_override,
-            agent_os_dir=agent_os_dir,
-            worker_label=worker_label,
-            control=control,
-        )
 
     def _result_message(worker_label: str, description: str, body: str):
         from ..agent.schema import InboundMessage
@@ -219,11 +202,6 @@ def create_worker_tool(
         worker_num = counter.next()
         worker_label = f"worker-{worker_num}"
 
-        # Synchronous fallback (no queue -- tests / direct call)
-        if queue is None:
-            result = _run(prompt, file_list, turns_override, worker_label)
-            return format_worker_result(result, description)
-
         def format_background(result: WorkerResult | None, error: Exception | None):
             if error is not None:
                 logger.error("Background worker task error: %s", error)
@@ -238,7 +216,14 @@ def create_worker_tool(
         def _run_controlled() -> WorkerResult:
             control_registry.register(control)
             try:
-                return _run(prompt, file_list, turns_override, worker_label, control)
+                return runner.run(
+                    prompt,
+                    context_files=file_list,
+                    max_turns_override=turns_override,
+                    agent_os_dir=agent_os_dir,
+                    worker_label=worker_label,
+                    control=control,
+                )
             finally:
                 control_registry.unregister(worker_label)
 

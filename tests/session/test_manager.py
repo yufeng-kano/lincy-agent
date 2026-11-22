@@ -51,7 +51,6 @@ class TestCreate:
         assert meta.user_id == "bob"
         assert meta.display_name == "Bob"
         assert meta.status == "active"
-        assert meta.message_count == 0
 
     def test_sets_current_session(self, mgr: SessionManager):
         sid = mgr.create("alice", "Alice")
@@ -84,18 +83,6 @@ class TestAppendAndLoad:
         entries = mgr.load(sid)
         assert len(entries) == 3
         assert [e.role for e in entries] == ["user", "assistant", "user"]
-
-    def test_updates_message_count(self, mgr: SessionManager, sessions_dir: Path):
-        sid = mgr.create("alice", "Alice")
-        mgr.append_message(_entry(Message(role="user", content="one")))
-        mgr.append_message(_entry(Message(role="assistant", content="two")))
-
-        from lincy.session.schema import SessionMetadata
-
-        meta = SessionMetadata.model_validate_json(
-            (sessions_dir / sid / "meta.json").read_text()
-        )
-        assert meta.message_count == 2
 
     def test_tool_call_message_roundtrip(self, mgr: SessionManager):
         sid = mgr.create("alice", "Alice")

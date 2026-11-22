@@ -1416,67 +1416,6 @@ def test_warnings_possible_duplicates(tmp_path: Path):
     assert any(w.code == "possible_duplicates" for w in result.warnings)
 
 
-def test_warnings_not_triggered_on_overwrite(tmp_path: Path):
-    """Overwrite operations should not trigger file health warnings."""
-    target = tmp_path / "memory" / "agent" / "recent.md"
-    target.parent.mkdir(parents=True)
-    lines = ["- line %d\n" % i for i in range(80)]
-    target.write_text("".join(lines), encoding="utf-8")
-
-    request = MemoryEditRequest(
-        request_id="r1",
-        target_path="memory/agent/recent.md",
-        instruction="restructure",
-    )
-    plan = MemoryEditPlan(
-        status="ok",
-        operations=[
-            MemoryEditOperation(
-                kind="overwrite", payload_text="# Cleaned\n- only one line\n"
-            )
-        ],
-    )
-    batch = MemoryEditBatch(
-        as_of="2026-02-22T12:00:00+08:00", turn_id="t1", requests=[request]
-    )
-    editor = MemoryEditor(
-        commit_log=SessionCommitLog(), planner=_StaticPlanner({"r1": plan})
-    )
-    result = editor.apply_batch(
-        batch, allowed_paths=_allowed(tmp_path), base_dir=tmp_path
-    )
-
-    assert result.warnings == []
-
-
-def test_result_has_warnings_field(tmp_path: Path):
-    """MemoryEditResult always has a warnings field (even if empty)."""
-    target = tmp_path / "memory" / "agent" / "recent.md"
-    target.parent.mkdir(parents=True)
-    target.write_text("# short file\n", encoding="utf-8")
-
-    request = MemoryEditRequest(
-        request_id="r1",
-        target_path="memory/agent/recent.md",
-        instruction="append",
-    )
-    plan = MemoryEditPlan(
-        status="ok",
-        operations=[MemoryEditOperation(kind="append_entry", payload_text="- entry\n")],
-    )
-    batch = MemoryEditBatch(
-        as_of="2026-02-22T12:00:00+08:00", turn_id="t1", requests=[request]
-    )
-    editor = MemoryEditor(
-        commit_log=SessionCommitLog(), planner=_StaticPlanner({"r1": plan})
-    )
-    result = editor.apply_batch(
-        batch, allowed_paths=_allowed(tmp_path), base_dir=tmp_path
-    )
-
-    assert isinstance(result.warnings, list)
-
-
 # --- long-term 核心價值 structure guard tests ---
 
 

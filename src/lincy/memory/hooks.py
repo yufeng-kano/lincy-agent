@@ -17,9 +17,8 @@ def snapshot_state_file(agent_os_dir: Path, *, day: date) -> Path | None:
     """Copy the current state file into the archive partition for ``day``.
 
     The state file is rewritten in place during the day, so this snapshot is
-    the only durable record of what it said. A partition that already exists
-    (legacy dated log entries, or an earlier snapshot) is appended to, never
-    replaced. Returns the written path, or None when there was nothing new
+    the only durable record of what it said. A partition that already holds
+    an earlier snapshot of the same day is appended to, never replaced. Returns the written path, or None when there was nothing new
     to write.
     """
     source = agent_os_dir / _STATE_FILE_REL_PATH

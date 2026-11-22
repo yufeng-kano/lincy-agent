@@ -1,6 +1,6 @@
 """Tests for context refresh: boot cache and refresh logic."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from lincy.context import ContextBuilder, Conversation
 

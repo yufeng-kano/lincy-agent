@@ -49,7 +49,6 @@ class ContextBuilder:
         boot_files: list[str] | None = None,
         boot_files_as_tool: list[str] | None = None,
         preserve_turns: int = 6,
-        provider: str = "openai",
         cache_ttl: str | None = None,
     ):
         self.system_prompt = system_prompt
@@ -57,7 +56,6 @@ class ContextBuilder:
         self.boot_files = boot_files
         self.boot_files_as_tool = boot_files_as_tool
         self.preserve_turns = preserve_turns
-        self.provider = provider
         self.cache_ttl = cache_ttl
         self._boot_content_cache: str | None = None
         self._tool_boot_segments: list[tuple[str, str]] = []

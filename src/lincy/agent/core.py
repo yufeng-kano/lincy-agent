@@ -1441,10 +1441,9 @@ class AgentCore:
                 preserve_turns=cfg.context_refresh.preserve_turns,
             )
 
-            # Backup (force=True: maintenance always backs up regardless of interval)
             if cfg.backup.enabled and self.memory_backup_mgr:
                 try:
-                    self.memory_backup_mgr.check_and_backup(force=True)
+                    self.memory_backup_mgr.backup()
                 except Exception as e:
                     logger.warning("Maintenance backup failed: %s", e)
 
