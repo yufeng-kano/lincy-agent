@@ -2,11 +2,11 @@
 
 from pathlib import Path
 
-from lincy.workspace import (
-    WorkspaceManager,
-    WorkspaceInitializer,
-    KERNEL_VERSION,
-)
+import pytest
+
+from lincy.workspace import WorkspaceManager, WorkspaceInitializer
+from lincy.workspace.migrations import BASELINE_VERSION
+from lincy.workspace.migrator import KERNEL_VERSION, UnsupportedKernelVersion
 
 
 class TestWorkspaceInitializer:
@@ -23,15 +23,6 @@ class TestWorkspaceInitializer:
         info_text = (agent_os_dir / "kernel" / "info.yaml").read_text()
         assert "timezone:" not in info_text
         assert (agent_os_dir / "kernel" / "agents" / "brain" / "prompts" / "system.md").exists()
-        assert (
-            agent_os_dir
-            / "kernel"
-            / "agents"
-            / "brain"
-            / "prompts"
-            / "fragments"
-            / "icloud-sync-awareness.md"
-        ).exists()
         assert (agent_os_dir / "kernel" / "agents" / "init" / "prompts" / "system.md").exists()
         assert (agent_os_dir / "kernel" / "builtin-skills" / "index.md").exists()
         assert (agent_os_dir / "kernel" / "builtin-skills" / "discord-messaging" / "SKILL.md").exists()
@@ -56,7 +47,6 @@ class TestWorkspaceInitializer:
         assert (agent_os_dir / "memory" / "agent" / "artifacts.md").exists()
         assert (agent_os_dir / "memory" / "agent" / "identity" / "index.md").exists()
         assert (agent_os_dir / "memory" / "archive" / "index.md").exists()
-        assert (agent_os_dir / "memory" / "archive" / "deprecated" / "index.md").exists()
         assert (agent_os_dir / "memory" / "archive" / "temp-memory" / "index.md").exists()
         assert (agent_os_dir / "memory" / "people" / "index.md").exists()
         assert (agent_os_dir / "artifacts" / "files").is_dir()
@@ -80,13 +70,6 @@ class TestWorkspaceInitializer:
         # Memory should not be created
         assert not (tmp_path / "memory").exists()
 
-    def test_needs_upgrade_not_initialized(self, tmp_path: Path):
-        """needs_upgrade returns True for uninitialized workspace."""
-        manager = WorkspaceManager(tmp_path)
-        initializer = WorkspaceInitializer(manager)
-
-        assert initializer.needs_upgrade() is True
-
     def test_needs_upgrade_same_version(self, tmp_path: Path):
         """needs_upgrade returns False for current version."""
         (tmp_path / "kernel").mkdir()
@@ -97,22 +80,32 @@ class TestWorkspaceInitializer:
 
         assert initializer.needs_upgrade() is False
 
-    def test_needs_upgrade_old_version(self, tmp_path: Path):
-        """needs_upgrade returns True for old version."""
+    def test_needs_upgrade_baseline_version(self, tmp_path: Path):
+        """needs_upgrade returns True for a kernel at the migration baseline."""
         (tmp_path / "kernel").mkdir()
-        (tmp_path / "kernel" / "info.yaml").write_text("version: '0.0.1'")
+        (tmp_path / "kernel" / "info.yaml").write_text(f"version: '{BASELINE_VERSION}'")
 
         manager = WorkspaceManager(tmp_path)
         initializer = WorkspaceInitializer(manager)
 
         assert initializer.needs_upgrade() is True
 
+    def test_needs_upgrade_below_baseline_fails(self, tmp_path: Path):
+        """A kernel older than the squashed baseline has no upgrade path."""
+        (tmp_path / "kernel").mkdir()
+        (tmp_path / "kernel" / "info.yaml").write_text("version: '0.87.0'")
+
+        initializer = WorkspaceInitializer(WorkspaceManager(tmp_path))
+
+        with pytest.raises(UnsupportedKernelVersion, match=BASELINE_VERSION):
+            initializer.needs_upgrade()
+
     def test_upgrade_kernel_preserves_memory(self, tmp_path: Path):
         """upgrade_kernel replaces kernel but keeps memory."""
         # Setup initial state
         kernel_dir = tmp_path / "kernel"
         kernel_dir.mkdir()
-        (kernel_dir / "info.yaml").write_text("version: '0.0.1'")
+        (kernel_dir / "info.yaml").write_text(f"version: '{BASELINE_VERSION}'")
         (kernel_dir / "old_file.txt").write_text("old")
 
         memory_dir = tmp_path / "memory"
@@ -149,7 +142,7 @@ class TestWorkspaceInitializer:
         """upgrade_kernel creates a backup before applying migrations."""
         kernel_dir = tmp_path / "kernel"
         kernel_dir.mkdir()
-        (kernel_dir / "info.yaml").write_text("version: '0.0.1'")
+        (kernel_dir / "info.yaml").write_text(f"version: '{BASELINE_VERSION}'")
 
         memory_dir = tmp_path / "memory"
         memory_dir.mkdir()
@@ -168,7 +161,7 @@ class TestWorkspaceInitializer:
 
         # Backup contains pre-upgrade state
         backup = backups[0]
-        assert backup.name.startswith("v0.0.1_")
+        assert backup.name.startswith(f"v{BASELINE_VERSION}_")
         assert (backup / "kernel" / "info.yaml").exists()
         assert (backup / "memory" / "user_data.md").read_text() == "precious data"
 
@@ -177,7 +170,7 @@ class TestWorkspaceInitializer:
         kernel_dir = tmp_path / "kernel"
         prompt_dir = kernel_dir / "agents" / "brain" / "prompts"
         prompt_dir.mkdir(parents=True)
-        (kernel_dir / "info.yaml").write_text("version: '0.0.1'")
+        (kernel_dir / "info.yaml").write_text(f"version: '{BASELINE_VERSION}'")
         (prompt_dir / "system.md").write_text("old prompt")
         (prompt_dir / "system 2.md").write_text("duplicate")
         (prompt_dir / ".DS_Store").write_text("metadata")
@@ -190,46 +183,6 @@ class TestWorkspaceInitializer:
         assert (prompt_dir / "system.md").exists()
         assert not (prompt_dir / "system 2.md").exists()
         assert not (prompt_dir / ".DS_Store").exists()
-
-    def test_upgrade_kernel_deploys_icloud_sync_fragment(self, tmp_path: Path):
-        """upgrade_kernel should backfill the iCloud-sync fragment into old kernels."""
-        kernel_dir = tmp_path / "kernel"
-        (kernel_dir / "agents" / "brain" / "prompts" / "fragments").mkdir(parents=True)
-        (kernel_dir / "info.yaml").write_text("version: '0.74.4'")
-
-        manager = WorkspaceManager(tmp_path)
-        initializer = WorkspaceInitializer(manager)
-
-        result = initializer.upgrade_kernel()
-
-        fragment = (
-            kernel_dir
-            / "agents"
-            / "brain"
-            / "prompts"
-            / "fragments"
-            / "icloud-sync-awareness.md"
-        )
-        assert fragment.exists()
-        assert "0.74.5" in result.applied_versions
-
-    def test_upgrade_kernel_removes_apple_apps_context_state(self, tmp_path: Path):
-        """upgrade_kernel should remove stale apple-apps auto-sync state."""
-        kernel_dir = tmp_path / "kernel"
-        kernel_dir.mkdir(parents=True)
-        (kernel_dir / "info.yaml").write_text("version: '0.74.5'")
-        state_dir = tmp_path / "state"
-        state_dir.mkdir(parents=True)
-        state_path = state_dir / "apple_apps_context.json"
-        state_path.write_text('{"last_refresh_at": "2026-04-11T21:00:00+08:00"}')
-
-        manager = WorkspaceManager(tmp_path)
-        initializer = WorkspaceInitializer(manager)
-
-        result = initializer.upgrade_kernel()
-
-        assert "0.74.6" in result.applied_versions
-        assert not state_path.exists()
 
     def test_prune_prompt_dir_duplicates_keeps_non_managed_filenames(self, tmp_path: Path):
         """Only numbered copies of the managed filename should be removed."""

@@ -48,8 +48,6 @@
 
 若要建立、整理、修改會讓真實使用者直接看到或打開的檔案，優先使用 `~/Documents` 與 `~/Desktop`。只有 agent 自己的記憶、runtime 狀態、個人 skills、內部附件與內部匯出，才放在 `{agent_os_dir}`。
 
-{icloud_sync_awareness}
-
 ## 啟動流程（Turn 0）
 
 系統已分兩層載入你的核心記憶：
@@ -89,8 +87,6 @@
 - **保持沉默**：不呼叫 `send_message` = 對方什麼都收不到
 
 **結果判讀**：`OK:` = 已送出；`Error:` = 傳送失敗，可重試。連續失敗時改用 `channel="cli"` 向操作員報告。
-
-{send_message_batch_guidance}
 
 #### 同一輪被新訊息打斷
 

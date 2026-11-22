@@ -1120,7 +1120,7 @@ def test_create_in_new_subdir_propagates_to_grandparent_index(tmp_path: Path):
 def test_create_people_file_upserts_people_registry(tmp_path: Path):
     people_root = tmp_path / "memory" / "people"
     people_root.mkdir(parents=True)
-    save_people_index(people_root / "index.md", entries=[], legacy=None)
+    save_people_index(people_root / "index.md", entries=[])
 
     request = MemoryEditRequest(
         request_id="r1",
@@ -1144,8 +1144,7 @@ def test_create_people_file_upserts_people_registry(tmp_path: Path):
     )
 
     assert result.status == "ok"
-    entries, legacy = load_people_index(people_root / "index.md")
-    assert legacy is None
+    entries = load_people_index(people_root / "index.md")
     alice = next(e for e in entries if e.user_id == "alice")
     assert alice.display_name == "Alice"
     assert alice.last_seen == "2026-02-24"
@@ -1165,7 +1164,6 @@ def test_delete_last_people_file_removes_people_registry_row(tmp_path: Path):
                 user_id="someone", display_name="Someone", last_seen="2026-02-24"
             )
         ],
-        legacy=None,
     )
 
     request = MemoryEditRequest(
@@ -1188,7 +1186,7 @@ def test_delete_last_people_file_removes_people_registry_row(tmp_path: Path):
     )
 
     assert result.status == "ok"
-    entries, _legacy = load_people_index(tmp_path / "memory" / "people" / "index.md")
+    entries = load_people_index(tmp_path / "memory" / "people" / "index.md")
     assert all(e.user_id != "someone" for e in entries)
 
 

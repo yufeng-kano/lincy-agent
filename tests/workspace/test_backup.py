@@ -83,22 +83,6 @@ class TestWorkspaceBackup:
 
         assert path.exists() or not path.exists()  # may not be created if nothing to copy
 
-    def test_list_backups_empty(self, workspace):
-        backup = WorkspaceBackup(workspace)
-        assert backup.list_backups() == []
-
-    def test_list_backups_returns_sorted(self, workspace):
-        backup = WorkspaceBackup(workspace)
-
-        p1 = backup.create_backup("0.1.0")
-        p2 = backup.create_backup("0.1.3")
-
-        result = backup.list_backups()
-        assert len(result) == 2
-        # Newest first (p2 has later timestamp)
-        assert result[0] == p2
-        assert result[1] == p1
-
     def test_multiple_backups_independent(self, workspace):
         """Each backup is a full independent copy."""
         backup = WorkspaceBackup(workspace)

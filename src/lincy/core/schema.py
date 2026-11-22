@@ -531,29 +531,6 @@ class UiConfig(StrictConfigModel):
     show_tool_calls: bool = True
 
 
-class SendMessageBatchGuidanceConfig(StrictConfigModel):
-    """Global switch for prompt/tool guidance that encourages batched sends."""
-
-    enabled: bool = False
-
-
-class ICloudSyncAwarenessConfig(StrictConfigModel):
-    """Prompt-only flag for iCloud-synced user workspace awareness."""
-
-    enabled: bool = False
-
-
-class FeaturesConfig(StrictConfigModel):
-    """Feature flags."""
-
-    icloud_sync_awareness: ICloudSyncAwarenessConfig = Field(
-        default_factory=ICloudSyncAwarenessConfig,
-    )
-    send_message_batch_guidance: SendMessageBatchGuidanceConfig = Field(
-        default_factory=SendMessageBatchGuidanceConfig,
-    )
-
-
 class GmailChannelConfig(StrictConfigModel):
     """Gmail channel adapter settings."""
 
@@ -774,7 +751,6 @@ class AppConfig(StrictConfigModel):
     context: ContextConfig = Field(default_factory=ContextConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
     maintenance: MaintenanceConfig = Field(default_factory=MaintenanceConfig)
-    features: FeaturesConfig = Field(default_factory=FeaturesConfig)
     channels: ChannelsConfig = Field(default_factory=ChannelsConfig)
     heartbeat: HeartbeatConfig = Field(default_factory=HeartbeatConfig)
     agents: dict[str, AgentConfig]

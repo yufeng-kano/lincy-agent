@@ -254,7 +254,6 @@ def test_tools_config_defaults():
             }
         }
     )
-    assert config.features.send_message_batch_guidance.enabled is False
     assert config.tools.shell.task_max_concurrency == 2
     assert config.tools.shell.handoff.enabled is False
     assert config.tools.shell.handoff.tail_lines == 8
