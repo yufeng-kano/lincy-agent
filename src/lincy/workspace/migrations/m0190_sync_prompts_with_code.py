@@ -28,6 +28,8 @@ class M0190SyncPromptsWithCode(Migration):
         "(1) brain system prompt：一般重新啟動不再喚醒你，只有 kernel 升級後會收到一次 "
         "`[STARTUP after upgrade]`（就是這則），可以不回覆；"
         "鐵則第 7 條的查證工具改為 `read_file` 或 `recall`（你沒有 `grep` 工具）；"
+        "刪除「LINE 頻道」段落（沒有 LINE 頻道，你的帳號是 Gmail 與 Discord）；"
+        "`basic-info.md` 的說明改為用 `pin_context` 釘選後才會每輪載入；"
         "另移除兩個從未啟用的片段佔位。"
         "(2) GUI 子代理的 prompt 移除已不存在的 `wait` 工具。"
         "(3) 內建 skill：skill-installer 改為外部 skill 要等下次重新啟動才生效；"
