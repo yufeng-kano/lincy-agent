@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+import hashlib
 import json
 import logging
 import re
@@ -174,12 +175,21 @@ def llm_failover_key(config: Any) -> str:
     Rate limits usually apply to one credential / endpoint bucket, not to one
     model name. Different models on the same Claude Code/OpenRouter account
     should therefore share the same cooldown.
+
+    The key becomes part of every response's served_by / reasoning_origin,
+    which is persisted in session files (iCloud-synced, grepped by recall),
+    so it carries a short digest of the resolved api_key, never the secret.
+    Origins stored before this digest existed no longer match, so thinking
+    signatures of those older messages are stripped once on replay.
     """
 
+    api_key = getattr(config, "api_key", None)
     payload = {
         "provider": getattr(config, "provider", None),
         "base_url": getattr(config, "base_url", None),
-        "api_key": getattr(config, "api_key", None),
+        "api_key_sha256": (
+            hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:12] if api_key is not None else None
+        ),
         "api_key_env": getattr(config, "api_key_env", None),
     }
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
