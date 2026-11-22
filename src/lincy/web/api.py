@@ -15,6 +15,7 @@ and every other ``/api/agent/*`` route belong to the host's control router.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import date, timedelta
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -43,26 +44,7 @@ def create_router(settings: WebSettings, state: WebState) -> APIRouter:
         date_to: date | None = Query(None, alias="to"),
     ) -> dict:
         today = date.today()
-        df = date_from or today
-        dt = date_to or today
-        summary = _cache().get_dashboard(df, dt)
-        return {
-            "date_from": summary.date_from.isoformat(),
-            "date_to": summary.date_to.isoformat(),
-            "total_cost": summary.total_cost,
-            "total_turns": summary.total_turns,
-            "total_sessions": summary.total_sessions,
-            "total_prompt_tokens": summary.total_prompt_tokens,
-            "read_cache_rate": summary.read_cache_rate,
-            "total_cache_read": summary.total_cache_read,
-            "total_cache_write": summary.total_cache_write,
-            "cache_hit_rate": summary.cache_hit_rate,
-            "write_cache_measurable": summary.write_cache_measurable,
-            "brain_read_cache_rate": summary.brain_read_cache_rate,
-            "daily_costs": summary.daily_costs,
-            "pricing_sources": summary.pricing_sources,
-            "pricing_stale": summary.pricing_stale,
-        }
+        return asdict(_cache().get_dashboard(date_from or today, date_to or today))
 
     @router.get("/api/sessions")
     async def sessions(
@@ -74,28 +56,21 @@ def create_router(settings: WebSettings, state: WebState) -> APIRouter:
         today = date.today()
         df = date_from or (today - timedelta(days=30))
         dt = date_to or today
-        all_sessions = _cache().get_sessions_in_range(df, dt)
-        page = all_sessions[offset : offset + limit]
+        page = _cache().get_sessions_in_range(df, dt)[offset : offset + limit]
         return {
             "sessions": [
                 {
                     "session_id": s.session_id,
                     "status": s.status,
                     "created_at": s.created_at.isoformat(),
-                    "updated_at": s.updated_at.isoformat(),
                     "turn_count": s.turn_count,
                     "total_cost": s.total_cost,
                     "read_cache_rate": s.read_cache_rate,
-                    "cache_hit_rate": s.cache_hit_rate,
                     "total_cache_write": s.total_cache_write,
                     "write_cache_measurable": s.write_cache_measurable,
-                    "peak_prompt_tokens": s.peak_prompt_tokens,
-                    "pricing_sources": s.pricing_sources,
-                    "pricing_stale": s.pricing_stale,
                 }
                 for s in page
             ],
-            "total": len(all_sessions),
         }
 
     @router.get("/api/requests")
@@ -166,7 +141,7 @@ def mount_static(app: FastAPI, settings: WebSettings) -> None:
 
     @app.get("/{full_path:path}", include_in_schema=False)
     async def spa_fallback(full_path: str) -> FileResponse:
-        # Serve static files from public root (favicon.svg, icons.svg, etc.)
+        # Serve files copied from public/ (favicon.svg) at the root.
         candidate = (static_dir / full_path).resolve()
         # full_path arrives URL-decoded, so "%2e%2e/" can escape static_dir.
         if full_path and candidate.is_relative_to(static_root) and candidate.is_file():

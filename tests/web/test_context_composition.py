@@ -209,7 +209,8 @@ def _fixture_char_totals(messages: list[dict], tools: list[dict]) -> tuple[int, 
 def _write_jsonl(path: Path, records: list[dict]) -> None:
     with open(path, "w", encoding="utf-8") as fh:
         for record in records:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            # Compact like SessionDebugStore's model_dump_json() lines.
+            fh.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
 def _request_record(messages: list[dict], tools: list[dict]) -> dict:

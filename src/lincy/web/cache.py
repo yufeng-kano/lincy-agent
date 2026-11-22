@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -17,20 +16,10 @@ from .session_reader import (
     read_new_lines,
 )
 
-logger = logging.getLogger(__name__)
-
-# Metrics-only classification of recorded session data. The claude_code /
-# codex / copilot / grok runtime adapters were removed, but sessions written
-# before that still carry those provider names with valid token counts, so
-# they stay listed here to keep historical cache rates computable.
 _READ_CACHE_MEASURABLE_PROVIDERS = frozenset(
     {
         "anthropic",
-        "claude_code",
-        "codex",
-        "copilot",
         "deepseek",
-        "grok",
         "heyroute",
         "kano_proxy",
         # The gateway's OpenAI surface fills prompt_tokens_details.cached_tokens
@@ -40,9 +29,7 @@ _READ_CACHE_MEASURABLE_PROVIDERS = frozenset(
         "openrouter",
     }
 )
-_WRITE_CACHE_MEASURABLE_PROVIDERS = frozenset(
-    {"anthropic", "claude_code", "heyroute", "kano_proxy", "openrouter"}
-)
+_WRITE_CACHE_MEASURABLE_PROVIDERS = frozenset({"anthropic", "heyroute", "kano_proxy", "openrouter"})
 
 
 def _compute_read_cache_rate(
@@ -64,67 +51,64 @@ def _is_write_cache_measurable(provider: str | None) -> bool:
     return provider in _WRITE_CACHE_MEASURABLE_PROVIDERS
 
 
-def _aggregate_read_cache_measurable(
-    rows: list[ResponseMetrics],
-) -> bool:
-    return bool(rows) and all(_is_read_cache_measurable(row.provider) for row in rows)
-
-
-def _aggregate_write_cache_measurable(
-    rows: list[ResponseMetrics],
-) -> bool:
+def _aggregate_write_cache_measurable(rows: list[ResponseMetrics]) -> bool:
     return bool(rows) and all(_is_write_cache_measurable(row.provider) for row in rows)
 
 
-def _is_brain(row: ResponseMetrics) -> bool:
-    # Same test as get_live_status: only the literal "brain" label counts.
-    return row.client_label == "brain"
-
-
-def _brain_read_cache_rate(rows: list[ResponseMetrics]) -> float | None:
-    brain_rows = [row for row in rows if _is_brain(row)]
+def _read_cache_rate(rows: list[ResponseMetrics]) -> float | None:
     return _compute_read_cache_rate(
-        sum(row.prompt_tokens for row in brain_rows),
-        sum(row.cache_read_tokens for row in brain_rows),
-        measurable=_aggregate_read_cache_measurable(brain_rows),
+        sum(row.prompt_tokens for row in rows),
+        sum(row.cache_read_tokens for row in rows),
+        measurable=bool(rows) and all(_is_read_cache_measurable(row.provider) for row in rows),
     )
 
 
+def _brain_read_cache_rate(rows: list[ResponseMetrics]) -> float | None:
+    # Same test as get_live_status: only the literal "brain" label counts.
+    return _read_cache_rate([row for row in rows if row.client_label == "brain"])
+
+
 def _aggregate_pricing_sources(rows: list[ResponseMetrics]) -> list[dict]:
-    counts: dict[tuple[str, str | None, bool], int] = {}
+    counts: dict[tuple[str, bool], int] = {}
     for row in rows:
         if row.pricing_source is None:
             continue
-        key = (row.pricing_source, row.pricing_source_url, row.pricing_stale)
+        key = (row.pricing_source, row.pricing_stale)
         counts[key] = counts.get(key, 0) + 1
     return [
-        {
-            "source": source,
-            "source_url": source_url,
-            "stale": stale,
-            "count": count,
-        }
-        for (source, source_url, stale), count in sorted(counts.items())
+        {"source": source, "stale": stale, "count": count}
+        for (source, stale), count in sorted(counts.items())
     ]
 
 
-def _served_payload(row: ResponseMetrics) -> dict:
-    """Serving-provider annotation for one response row.
-
-    ``served_by_fallback`` is None when the record does not say who served it
-    (session files written before failover recording, or clients without a
-    fallback chain), so the UI can stay silent instead of guessing.
-    """
+def _serialize_response(row: ResponseMetrics) -> dict:
     index = row.served_candidate_index
     return {
+        "round": row.round,
+        "model": row.model,
+        # Which failover candidate actually answered. served_by_fallback is None
+        # when the record does not say (clients without a fallback chain), so
+        # the UI can stay silent instead of guessing.
         "served_provider": row.served_provider,
         "served_model": row.served_model,
         "served_by_fallback": None if index is None else index > 0,
+        "prompt_tokens": row.prompt_tokens,
+        "completion_tokens": row.completion_tokens,
+        "read_cache_rate": _compute_read_cache_rate(
+            row.prompt_tokens,
+            row.cache_read_tokens,
+            measurable=_is_read_cache_measurable(row.provider),
+        ),
+        "cache_read_tokens": row.cache_read_tokens,
+        "cache_write_tokens": row.cache_write_tokens,
+        "write_cache_measurable": _is_write_cache_measurable(row.provider),
+        "latency_ms": row.latency_ms,
+        "cost": row.cost,
+        "client_label": row.client_label,
+        "pricing_source": row.pricing_source,
+        "pricing_source_url": row.pricing_source_url,
+        "pricing_stale": row.pricing_stale,
     }
-
-
-def _has_stale_pricing(rows: list[ResponseMetrics]) -> bool:
-    return any(row.pricing_stale for row in rows)
 
 
 @dataclass
@@ -141,8 +125,6 @@ class ResponseMetrics:
     cost: float | None
     turn_id: str | None
     client_label: str | None = None
-    # Which failover candidate actually answered; None when the session file
-    # predates failover recording (treat as "assumed primary").
     served_provider: str | None = None
     served_model: str | None = None
     served_candidate_index: int | None = None
@@ -159,18 +141,14 @@ class ResponseMetrics:
 class TurnMetrics:
     turn_id: str
     ts_started: datetime
-    ts_finished: datetime
     channel: str
     sender: str | None
-    status: str
     llm_rounds: int
     max_prompt_tokens: int | None
-    total_prompt_tokens: int
-    read_cache_rate: float | None
-    cache_read_tokens: int
     cache_write_tokens: int
-    write_cache_measurable: bool
-    total_cost: float | None
+    read_cache_rate: float | None = None
+    write_cache_measurable: bool = False
+    total_cost: float | None = None
     responses: list[ResponseMetrics] = field(default_factory=list)
 
 
@@ -182,37 +160,27 @@ class SessionSummary:
     updated_at: datetime
     turn_count: int
     total_cost: float | None
-    total_prompt_tokens: int
     read_cache_rate: float | None
-    total_cache_read: int
     total_cache_write: int
-    cache_hit_rate: float | None
     write_cache_measurable: bool
     peak_prompt_tokens: int
     pricing_sources: list[dict]
-    pricing_stale: bool
 
 
 @dataclass
 class DashboardSummary:
-    date_from: date
-    date_to: date
     total_cost: float
     total_turns: int
     total_sessions: int
-    total_prompt_tokens: int
     read_cache_rate: float | None
-    total_cache_read: int
     total_cache_write: int
-    cache_hit_rate: float | None
     write_cache_measurable: bool
     # Brain-only read rate. Sub-agents run on separate contexts (and, through
     # kano-proxy, often on a different upstream with implicit caching), so the
     # all-clients rate hides what the brain's breakpoints actually achieve.
     brain_read_cache_rate: float | None
-    daily_costs: list[dict]  # [{date, cost, turns}]
+    daily_costs: list[dict]  # [date, cost, read_cache_rate, brain_read_cache_rate]
     pricing_sources: list[dict]
-    pricing_stale: bool
 
 
 class MetricsCache:
@@ -223,16 +191,11 @@ class MetricsCache:
         self.pricing = pricing
         self._files: dict[str, SessionFiles] = {}
         self._turns: dict[str, list[TurnMetrics]] = {}
-        # responses indexed by (session_id, turn_id) for linking
         self._responses: dict[str, list[ResponseMetrics]] = {}
 
-    def refresh_all(self) -> set[str]:
-        """Discover new sessions and refresh all. Returns changed session IDs."""
-        changed: set[str] = set()
+    def refresh_all(self) -> None:
         for sid in discover_sessions(self._sessions_dir):
-            if self.refresh_session(sid):
-                changed.add(sid)
-        return changed
+            self.refresh_session(sid)
 
     def refresh_session(self, session_id: str) -> bool:
         """Read new data for one session. Returns True if anything changed."""
@@ -247,7 +210,6 @@ class MetricsCache:
 
         changed = False
 
-        # Refresh meta if needed
         meta_path = session_dir / "meta.json"
         if meta_path.exists():
             mtime = meta_path.stat().st_mtime
@@ -256,49 +218,35 @@ class MetricsCache:
                 sf.meta_mtime = mtime
                 changed = True
 
-        # Read new turns
-        turns_path = session_dir / "turns.jsonl"
-        new_turn_lines = read_new_lines(turns_path, sf.turns_state)
+        new_turn_lines = read_new_lines(session_dir / "turns.jsonl", sf.turns_state)
         if new_turn_lines:
             changed = True
-            if session_id not in self._turns:
-                self._turns[session_id] = []
+            turns = self._turns.setdefault(session_id, [])
             for raw in new_turn_lines:
                 rec = parse_turn_record(raw)
                 if rec is None:
                     continue
-                tm = TurnMetrics(
-                    turn_id=rec.turn_id,
-                    ts_started=rec.ts_started,
-                    ts_finished=rec.ts_finished,
-                    channel=rec.channel,
-                    sender=rec.sender,
-                    status=rec.status,
-                    llm_rounds=rec.llm_rounds,
-                    max_prompt_tokens=rec.max_prompt_tokens,
-                    total_prompt_tokens=0,
-                    read_cache_rate=None,
-                    cache_read_tokens=rec.cache_read_tokens,
-                    cache_write_tokens=rec.cache_write_tokens,
-                    write_cache_measurable=False,
-                    total_cost=None,
+                turns.append(
+                    TurnMetrics(
+                        turn_id=rec.turn_id,
+                        ts_started=rec.ts_started,
+                        channel=rec.channel,
+                        sender=rec.sender,
+                        llm_rounds=rec.llm_rounds,
+                        max_prompt_tokens=rec.max_prompt_tokens,
+                        cache_write_tokens=rec.cache_write_tokens,
+                    )
                 )
-                self._turns[session_id].append(tm)
 
-        # Read new responses
-        resp_path = session_dir / "responses.jsonl"
-        new_resp_lines = read_new_lines(resp_path, sf.responses_state)
+        new_resp_lines = read_new_lines(session_dir / "responses.jsonl", sf.responses_state)
         if new_resp_lines:
             changed = True
-            if session_id not in self._responses:
-                self._responses[session_id] = []
+            responses = self._responses.setdefault(session_id, [])
             for raw in new_resp_lines:
                 rec = parse_response_record(raw)
-                if rec is None:
+                if rec is None or rec.response is None:
                     continue
                 resp = rec.response
-                if resp is None:
-                    continue
                 # Price what actually answered: the failover candidate when the
                 # record names one, and a gateway's upstream over both.
                 if rec.served_model:
@@ -311,41 +259,41 @@ class MetricsCache:
                     self.pricing,
                     served_upstream=resp.served_upstream,
                 )
-                cost = compute_request_cost(
-                    provider=price_provider,
-                    model=price_model,
-                    prompt_tokens=resp.prompt_tokens or 0,
-                    completion_tokens=resp.completion_tokens or 0,
-                    cache_read_tokens=resp.cache_read_tokens,
-                    cache_write_tokens=resp.cache_write_tokens,
-                    pricing=self.pricing,
-                    served_upstream=resp.served_upstream,
+                prompt_tokens = resp.prompt_tokens or 0
+                completion_tokens = resp.completion_tokens or 0
+                cost = None
+                if pricing_meta is not None:
+                    cost = compute_request_cost(
+                        self.pricing[pricing_meta.model_key],
+                        prompt_tokens,
+                        completion_tokens,
+                        resp.cache_read_tokens,
+                        resp.cache_write_tokens,
+                    )
+                responses.append(
+                    ResponseMetrics(
+                        ts=rec.ts,
+                        round=rec.round,
+                        provider=rec.provider,
+                        model=rec.model,
+                        prompt_tokens=prompt_tokens,
+                        completion_tokens=completion_tokens,
+                        cache_read_tokens=resp.cache_read_tokens,
+                        cache_write_tokens=resp.cache_write_tokens,
+                        latency_ms=rec.latency_ms,
+                        cost=cost,
+                        turn_id=rec.turn_id,
+                        client_label=rec.client_label,
+                        call_type=rec.call_type,
+                        served_provider=rec.served_provider,
+                        served_model=rec.served_model,
+                        served_candidate_index=rec.served_candidate_index,
+                        pricing_model_key=pricing_meta.model_key if pricing_meta else None,
+                        pricing_source=pricing_meta.source if pricing_meta else None,
+                        pricing_source_url=pricing_meta.source_url if pricing_meta else None,
+                        pricing_stale=pricing_meta.stale if pricing_meta else False,
+                    )
                 )
-                rm = ResponseMetrics(
-                    ts=rec.ts,
-                    round=rec.round,
-                    provider=rec.provider,
-                    model=rec.model,
-                    prompt_tokens=resp.prompt_tokens or 0,
-                    completion_tokens=resp.completion_tokens or 0,
-                    cache_read_tokens=resp.cache_read_tokens,
-                    cache_write_tokens=resp.cache_write_tokens,
-                    latency_ms=rec.latency_ms,
-                    cost=cost,
-                    turn_id=rec.turn_id,
-                    client_label=rec.client_label,
-                    call_type=rec.call_type,
-                    served_provider=rec.served_provider,
-                    served_model=rec.served_model,
-                    served_candidate_index=rec.served_candidate_index,
-                    pricing_model_key=pricing_meta.model_key if pricing_meta else None,
-                    pricing_source=pricing_meta.source if pricing_meta else None,
-                    pricing_source_url=(
-                        pricing_meta.source_url if pricing_meta else None
-                    ),
-                    pricing_stale=pricing_meta.stale if pricing_meta else False,
-                )
-                self._responses[session_id].append(rm)
 
         # Link responses to turns and compute turn costs
         if changed and session_id in self._turns:
@@ -358,17 +306,11 @@ class MetricsCache:
                 tm.responses = linked
                 costs = [r.cost for r in linked if r.cost is not None]
                 tm.total_cost = sum(costs) if costs else None
-                tm.total_prompt_tokens = sum(r.prompt_tokens for r in linked)
                 # turns.jsonl cache totals leave out plain-chat sub-agent calls,
                 # so every token column of the turn row comes from the same rows.
                 if linked:
-                    tm.cache_read_tokens = sum(r.cache_read_tokens for r in linked)
                     tm.cache_write_tokens = sum(r.cache_write_tokens for r in linked)
-                tm.read_cache_rate = _compute_read_cache_rate(
-                    tm.total_prompt_tokens,
-                    tm.cache_read_tokens,
-                    measurable=_aggregate_read_cache_measurable(linked),
-                )
+                tm.read_cache_rate = _read_cache_rate(linked)
                 tm.write_cache_measurable = _aggregate_write_cache_measurable(linked)
 
         return changed
@@ -379,17 +321,12 @@ class MetricsCache:
             return None
         turns = self._turns.get(session_id, [])
         responses = self._responses.get(session_id, [])
-        total_cr = sum(r.cache_read_tokens for r in responses)
-        total_cw = sum(r.cache_write_tokens for r in responses)
-        total_prompt = sum(r.prompt_tokens for r in responses)
         costs = [t.total_cost for t in turns if t.total_cost is not None]
         peak = max(
             [t.max_prompt_tokens or 0 for t in turns]
             + [r.prompt_tokens for r in responses if r.call_type != "chat"],
             default=0,
         )
-        hit_rate = total_cr / (total_cr + total_cw) if (total_cr + total_cw) > 0 else None
-        read_cache_measurable = _aggregate_read_cache_measurable(responses)
         return SessionSummary(
             session_id=session_id,
             status=sf.meta.status,
@@ -397,51 +334,29 @@ class MetricsCache:
             updated_at=sf.meta.updated_at,
             turn_count=len(turns),
             total_cost=sum(costs) if costs else None,
-            total_prompt_tokens=total_prompt,
-            read_cache_rate=_compute_read_cache_rate(
-                total_prompt,
-                total_cr,
-                measurable=read_cache_measurable,
-            ),
-            total_cache_read=total_cr,
-            total_cache_write=total_cw,
-            cache_hit_rate=hit_rate,
+            read_cache_rate=_read_cache_rate(responses),
+            total_cache_write=sum(r.cache_write_tokens for r in responses),
             write_cache_measurable=_aggregate_write_cache_measurable(responses),
             peak_prompt_tokens=peak,
             pricing_sources=_aggregate_pricing_sources(responses),
-            pricing_stale=_has_stale_pricing(responses),
         )
 
-    def _date_in_range(self, value: date, date_from: date, date_to: date) -> bool:
-        return date_from <= value <= date_to
-
-    def _session_activity_in_range(
-        self, session_id: str, date_from: date, date_to: date
-    ) -> bool:
+    def _session_activity_in_range(self, session_id: str, date_from: date, date_to: date) -> bool:
         """True when the session had turn/response activity (or was created) in range.
 
         Cross-midnight sessions must still appear on days they are active, not
         only on the create day.
         """
-        for rm in self._responses.get(session_id, []):
-            if self._date_in_range(rm.ts.date(), date_from, date_to):
-                return True
-        for tm in self._turns.get(session_id, []):
-            if self._date_in_range(tm.ts_started.date(), date_from, date_to):
-                return True
-        sf = self._files.get(session_id)
-        if sf is not None and sf.meta is not None:
-            if self._date_in_range(sf.meta.created_at.date(), date_from, date_to):
-                return True
-        return False
+        if any(date_from <= rm.ts.date() <= date_to for rm in self._responses.get(session_id, [])):
+            return True
+        if any(date_from <= tm.ts_started.date() <= date_to for tm in self._turns.get(session_id, [])):
+            return True
+        meta = self._files[session_id].meta
+        return meta is not None and date_from <= meta.created_at.date() <= date_to
 
-    def get_sessions_in_range(
-        self, date_from: date, date_to: date
-    ) -> list[SessionSummary]:
+    def get_sessions_in_range(self, date_from: date, date_to: date) -> list[SessionSummary]:
         results: list[SessionSummary] = []
-        for sid, sf in self._files.items():
-            if sf.meta is None:
-                continue
+        for sid in self._files:
             if not self._session_activity_in_range(sid, date_from, date_to):
                 continue
             summary = self.get_session_summary(sid)
@@ -454,142 +369,84 @@ class MetricsCache:
     def get_dashboard(self, date_from: date, date_to: date) -> DashboardSummary:
         sessions = self.get_sessions_in_range(date_from, date_to)
         all_responses: list[ResponseMetrics] = []
-        total_cost = 0.0
         total_turns = 0
-        total_prompt = 0
-        total_cr = 0
-        total_cw = 0
-        daily: dict[date, dict] = {}
-
-        def _daily_bucket(day: date) -> dict:
-            if day not in daily:
-                daily[day] = {
-                    "date": day.isoformat(),
-                    "cost": 0.0,
-                    "turns": 0,
-                    "prompt_tokens": 0,
-                    "cache_read": 0,
-                    "cache_write": 0,
-                    "brain_prompt_tokens": 0,
-                    "brain_cache_read": 0,
-                    "read_cache_measurable": True,
-                    "write_cache_measurable": True,
-                    "pricing_stale": False,
-                    "_responses": [],
-                }
-            return daily[day]
+        responses_by_day: dict[date, list[ResponseMetrics]] = {}
 
         for s in sessions:
             # Count only turns/responses that actually fell inside the window.
-            for tm in self._turns.get(s.session_id, []):
-                day = tm.ts_started.date()
-                if not self._date_in_range(day, date_from, date_to):
-                    continue
-                total_turns += 1
-                bucket = _daily_bucket(day)
-                bucket["turns"] += 1
-
+            total_turns += sum(
+                1
+                for tm in self._turns.get(s.session_id, [])
+                if date_from <= tm.ts_started.date() <= date_to
+            )
             for rm in self._responses.get(s.session_id, []):
                 day = rm.ts.date()
-                if not self._date_in_range(day, date_from, date_to):
-                    continue
-                all_responses.append(rm)
-                total_prompt += rm.prompt_tokens
-                total_cr += rm.cache_read_tokens
-                total_cw += rm.cache_write_tokens
-                if rm.cost is not None:
-                    total_cost += rm.cost
-                bucket = _daily_bucket(day)
-                bucket["prompt_tokens"] += rm.prompt_tokens
-                bucket["cache_read"] += rm.cache_read_tokens
-                bucket["cache_write"] += rm.cache_write_tokens
-                if _is_brain(rm):
-                    bucket["brain_prompt_tokens"] += rm.prompt_tokens
-                    bucket["brain_cache_read"] += rm.cache_read_tokens
-                if rm.cost is not None:
-                    bucket["cost"] += rm.cost
-                bucket["_responses"].append(rm)
-                bucket["pricing_stale"] = bucket["pricing_stale"] or rm.pricing_stale
-
-        for bucket in daily.values():
-            rows: list[ResponseMetrics] = bucket.pop("_responses")
-            bucket["read_cache_measurable"] = _aggregate_read_cache_measurable(rows)
-            bucket["write_cache_measurable"] = _aggregate_write_cache_measurable(rows)
-            bucket["brain_read_cache_rate"] = _brain_read_cache_rate(rows)
-
-        hit_rate = total_cr / (total_cr + total_cw) if (total_cr + total_cw) > 0 else None
-
-        daily_list = sorted(daily.values(), key=lambda x: x["date"])
-        for row in daily_list:
-            row["read_cache_rate"] = _compute_read_cache_rate(
-                row["prompt_tokens"],
-                row["cache_read"],
-                measurable=row["read_cache_measurable"],
-            )
-
-        dashboard_read_cache_measurable = _aggregate_read_cache_measurable(all_responses)
+                if date_from <= day <= date_to:
+                    all_responses.append(rm)
+                    responses_by_day.setdefault(day, []).append(rm)
 
         return DashboardSummary(
-            date_from=date_from,
-            date_to=date_to,
-            total_cost=total_cost,
+            total_cost=sum(rm.cost for rm in all_responses if rm.cost is not None),
             total_turns=total_turns,
             total_sessions=len(sessions),
-            total_prompt_tokens=total_prompt,
-            read_cache_rate=_compute_read_cache_rate(
-                total_prompt,
-                total_cr,
-                measurable=dashboard_read_cache_measurable,
-            ),
-            total_cache_read=total_cr,
-            total_cache_write=total_cw,
-            cache_hit_rate=hit_rate,
+            read_cache_rate=_read_cache_rate(all_responses),
+            total_cache_write=sum(rm.cache_write_tokens for rm in all_responses),
             write_cache_measurable=_aggregate_write_cache_measurable(all_responses),
             brain_read_cache_rate=_brain_read_cache_rate(all_responses),
-            daily_costs=daily_list,
+            daily_costs=[
+                {
+                    "date": day.isoformat(),
+                    "cost": sum(rm.cost for rm in rows if rm.cost is not None),
+                    "read_cache_rate": _read_cache_rate(rows),
+                    "brain_read_cache_rate": _brain_read_cache_rate(rows),
+                }
+                for day, rows in sorted(responses_by_day.items())
+            ],
             pricing_sources=_aggregate_pricing_sources(all_responses),
-            pricing_stale=_has_stale_pricing(all_responses),
         )
 
     def get_session_detail(self, session_id: str) -> dict | None:
-        sf = self._files.get(session_id)
-        if sf is None or sf.meta is None:
-            return None
         summary = self.get_session_summary(session_id)
         if summary is None:
             return None
-        turns = self._turns.get(session_id, [])
         return {
-            "session_id": session_id,
             "meta": {
-                "status": sf.meta.status,
-                "created_at": sf.meta.created_at.isoformat(),
-                "updated_at": sf.meta.updated_at.isoformat(),
+                "status": summary.status,
+                "created_at": summary.created_at.isoformat(),
             },
             "summary": {
                 "total_cost": summary.total_cost,
                 "turn_count": summary.turn_count,
                 "read_cache_rate": summary.read_cache_rate,
-                "cache_hit_rate": summary.cache_hit_rate,
                 "peak_prompt_tokens": summary.peak_prompt_tokens,
-                "total_cache_read": summary.total_cache_read,
                 "total_cache_write": summary.total_cache_write,
                 "write_cache_measurable": summary.write_cache_measurable,
                 "pricing_sources": summary.pricing_sources,
-                "pricing_stale": summary.pricing_stale,
             },
-            "turns": [_serialize_turn(t) for t in turns],
+            "turns": [
+                {
+                    "turn_id": t.turn_id,
+                    "ts_started": t.ts_started.isoformat(),
+                    "channel": t.channel,
+                    "sender": t.sender,
+                    "llm_rounds": t.llm_rounds,
+                    "read_cache_rate": t.read_cache_rate,
+                    "cache_write_tokens": t.cache_write_tokens,
+                    "write_cache_measurable": t.write_cache_measurable,
+                    "total_cost": t.total_cost,
+                    "responses": [_serialize_response(r) for r in t.responses],
+                }
+                for t in self._turns.get(session_id, [])
+            ],
         }
 
-    def get_all_requests(
-        self, date_from: date, date_to: date
-    ) -> list[dict]:
+    def get_all_requests(self, date_from: date, date_to: date) -> list[dict]:
         """Return response records by response timestamp, newest first.
 
         Filtering is on each request's own ``ts`` (not session create day), so a
-        multi-day session still contributes its recent Grok/Claude calls when the
-        UI range is "today" or "7d". Newest-first matches the monitor page which
-        only loads the first page (limit 500).
+        multi-day session still contributes its recent calls when the UI range
+        is "today" or "7d". Newest-first matches the monitor page, which only
+        loads the first page.
         """
         results: list[dict] = []
         for sid, sf in self._files.items():
@@ -597,34 +454,15 @@ class MetricsCache:
                 continue
             session_label = sf.meta.created_at.strftime("%m/%d %H:%M")
             for rm in self._responses.get(sid, []):
-                if not self._date_in_range(rm.ts.date(), date_from, date_to):
-                    continue
-                results.append({
-                    "ts": rm.ts.isoformat(),
-                    "session_id": sid,
-                    "session_label": session_label,
-                    "turn_id": rm.turn_id,
-                    "round": rm.round,
-                    "provider": rm.provider,
-                    "model": rm.model,
-                    **_served_payload(rm),
-                    "prompt_tokens": rm.prompt_tokens,
-                    "completion_tokens": rm.completion_tokens,
-                    "read_cache_rate": _compute_read_cache_rate(
-                        rm.prompt_tokens,
-                        rm.cache_read_tokens,
-                        measurable=_is_read_cache_measurable(rm.provider),
-                    ),
-                    "cache_read_tokens": rm.cache_read_tokens,
-                    "cache_write_tokens": rm.cache_write_tokens,
-                    "write_cache_measurable": _is_write_cache_measurable(rm.provider),
-                    "latency_ms": rm.latency_ms,
-                    "cost": rm.cost,
-                    "client_label": rm.client_label,
-                    "pricing_source": rm.pricing_source,
-                    "pricing_source_url": rm.pricing_source_url,
-                    "pricing_stale": rm.pricing_stale,
-                })
+                if date_from <= rm.ts.date() <= date_to:
+                    results.append(
+                        {
+                            "ts": rm.ts.isoformat(),
+                            "session_id": sid,
+                            "session_label": session_label,
+                            **_serialize_response(rm),
+                        }
+                    )
         results.sort(key=lambda r: r["ts"], reverse=True)
         return results
 
@@ -678,48 +516,3 @@ class MetricsCache:
             "hard_limit": hard_limit,
         }
 
-
-def _serialize_turn(t: TurnMetrics) -> dict:
-    return {
-        "turn_id": t.turn_id,
-        "ts_started": t.ts_started.isoformat(),
-        "ts_finished": t.ts_finished.isoformat(),
-        "channel": t.channel,
-        "sender": t.sender,
-        "status": t.status,
-        "llm_rounds": t.llm_rounds,
-        "max_prompt_tokens": t.max_prompt_tokens,
-        "total_prompt_tokens": t.total_prompt_tokens,
-        "read_cache_rate": t.read_cache_rate,
-        "cache_read_tokens": t.cache_read_tokens,
-        "cache_write_tokens": t.cache_write_tokens,
-        "write_cache_measurable": t.write_cache_measurable,
-        "total_cost": t.total_cost,
-        "pricing_sources": _aggregate_pricing_sources(t.responses),
-        "pricing_stale": _has_stale_pricing(t.responses),
-        "responses": [
-            {
-                "round": r.round,
-                "provider": r.provider,
-                "model": r.model,
-                **_served_payload(r),
-                "prompt_tokens": r.prompt_tokens,
-                "completion_tokens": r.completion_tokens,
-                "read_cache_rate": _compute_read_cache_rate(
-                    r.prompt_tokens,
-                    r.cache_read_tokens,
-                    measurable=_is_read_cache_measurable(r.provider),
-                ),
-                "cache_read_tokens": r.cache_read_tokens,
-                "cache_write_tokens": r.cache_write_tokens,
-                "write_cache_measurable": _is_write_cache_measurable(r.provider),
-                "latency_ms": r.latency_ms,
-                "cost": r.cost,
-                "client_label": r.client_label,
-                "pricing_source": r.pricing_source,
-                "pricing_source_url": r.pricing_source_url,
-                "pricing_stale": r.pricing_stale,
-            }
-            for r in t.responses
-        ],
-    }

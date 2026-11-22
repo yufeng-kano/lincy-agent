@@ -33,10 +33,9 @@ _FIXED_CJK_TOKENS_PER_CHAR = 1.5
 _CJK_RATE_MIN = 0.5
 _CJK_RATE_MAX = 3.0
 
-# Raw JSON lines are compact (model_dump_json(), no spaces) in production but
-# a plain json.dumps() (spaced) in hand-written test fixtures; check both so
-# the cheap pre-filter works either way without parsing the whole line.
-_BRAIN_LABEL_MARKERS = ('"client_label":"brain"', '"client_label": "brain"')
+# SessionDebugStore writes compact model_dump_json() lines, so this byte test
+# finds brain requests without parsing every (possibly huge) line.
+_BRAIN_LABEL_MARKER = b'"client_label":"brain"'
 
 # Mirrors ContextBuilder._read_file_sections / _build_tool_boot_messages,
 # which both wrap injected file content as <file path="...">...</file>.
@@ -50,7 +49,6 @@ _FILE_TAG_RE = re.compile(r'<file path="([^"]+)">\n?(.*?)\n?</file>', re.S)
 _LATEST_TURN_MARKERS = (
     ("[Runtime Context]", "runtime_context", "[Runtime Context]"),
     ("[Timing Notice]", "timing_notice", "[Timing Notice]"),
-    ("[Decision Reminder]", "decision_reminder", "[Decision Reminder]"),
     ("[Agent Notes]", "agent_notes", "[Agent Notes]"),
     ("[Recall]", "recall", "[Recall]"),
     ("[Common Ground at Message Time]", "common_ground", "[Common Ground at Message Time]"),
@@ -183,10 +181,8 @@ def _classify_tool_boot_segment(
     if not names or any(name != tool_name for name in names):
         return None, start
 
-    # Arguments key is "file" as of builder.py's _build_tool_boot_messages /
-    # _build_pinned_context_messages; accept "path" too in case that changes,
-    # since the tool result content also carries the same path in its own
-    # <file path="..."> wrapper regardless.
+    # builder.py's _build_tool_boot_messages / _build_pinned_context_messages
+    # pass the path as the "file" argument.
     path_by_call_id: dict[str, str] = {}
     for tool_call in call_message.get("tool_calls") or []:
         if not isinstance(tool_call, dict):
@@ -198,7 +194,7 @@ def _classify_tool_boot_segment(
             except (TypeError, ValueError):
                 args = {}
         args = args or {}
-        path = args.get("path") or args.get("file")
+        path = args.get("file")
         call_id = tool_call.get("id")
         if path and call_id:
             path_by_call_id[call_id] = path
@@ -358,7 +354,7 @@ def _brain_request_lines(requests_path: Path) -> list[int]:
     with open(requests_path, "rb") as fh:
         while line := fh.readline():
             offset = fh.tell() - len(line)
-            if any(marker.encode() in line for marker in _BRAIN_LABEL_MARKERS):
+            if _BRAIN_LABEL_MARKER in line:
                 offsets.append(offset)
     return offsets
 
