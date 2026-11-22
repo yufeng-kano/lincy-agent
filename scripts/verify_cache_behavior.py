@@ -78,7 +78,6 @@ def _make_builder(
 ) -> ContextBuilder:
     builder = ContextBuilder(
         system_prompt="You are a concise test assistant. " + SYSTEM_FILLER,
-        timezone="Asia/Taipei",
         agent_os_dir=tmp_path,
         boot_files=["memory/agent/context.md"],
         preserve_turns=8,
