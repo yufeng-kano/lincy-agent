@@ -563,9 +563,7 @@ class AgentCore:
         cg_anchor_rev = common_ground_debug.anchor_shared_rev
         cg_turn_start_current_rev = common_ground_debug.current_shared_rev
 
-        if not self.config.context.common_ground.enabled:
-            self.console.print_debug("common-ground-turn", "disabled")
-        elif not isinstance(cg_scope_id, str) or not cg_scope_id:
+        if not isinstance(cg_scope_id, str) or not cg_scope_id:
             self.console.print_debug("common-ground-turn", "skip no_scope")
         elif not isinstance(cg_anchor_rev, int):
             self.console.print_debug(

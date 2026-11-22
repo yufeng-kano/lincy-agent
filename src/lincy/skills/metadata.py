@@ -9,7 +9,6 @@ import yaml
 
 
 SKILL_ENTRY_FILE = "SKILL.md"
-SKILL_METADATA_FILE = "meta.yaml"  # fallback only when SKILL.md absent
 
 _FRONTMATTER_RE = re.compile(
     r"\A(?:\ufeff)?---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)",

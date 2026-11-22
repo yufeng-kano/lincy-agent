@@ -569,8 +569,6 @@ def _build_common_ground_text(
         return None, base_debug
 
     cg_cfg = config.context.common_ground
-    if not cg_cfg.enabled:
-        return None, base_debug
     if debug_scope_id is None:
         return None, base_debug
     if debug_anchor_rev is None:

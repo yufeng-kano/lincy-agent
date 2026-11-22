@@ -54,7 +54,6 @@ from .queue import PersistentPriorityQueue
 from .schema import InboundMessage
 from .scope import DEFAULT_SCOPE_RESOLVER
 from .shared_state import SharedStateStore
-from .shared_state import load_or_init as load_shared_state_cache
 from .shared_state_replay import rebuild_shared_state_from_sessions
 from .thread_registry import ThreadRegistry
 from .tool_setup import setup_tools, validate_excluded_tools
@@ -243,7 +242,7 @@ class _Startup:
     conversation: Conversation
     resumed_message_count: int
     repaired_tool_calls: int
-    shared_state_store: SharedStateStore | None
+    shared_state_store: SharedStateStore
     rebuild_shared_state: bool
     handle: _Handle
 
@@ -491,13 +490,9 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
     task_store = TaskStore(state_dir)
     note_store = NoteStore(state_dir)
 
-    shared_state_store = None
-    rebuild_shared_state = False
-    if config.context.common_ground.enabled:
-        load_result = load_shared_state_cache(state_dir / "shared_state.json")
-        shared_state_store = load_result.store
-        shared_state_store.persist_enabled = config.context.common_ground.persist_cache
-        rebuild_shared_state = not load_result.loaded
+    load_result = SharedStateStore.load_or_init(state_dir / "shared_state.json")
+    shared_state_store = load_result.store
+    rebuild_shared_state = not load_result.loaded
 
     repaired_tool_calls = 0
     resumed_message_count = 0
