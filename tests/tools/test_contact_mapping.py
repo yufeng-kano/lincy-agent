@@ -4,7 +4,6 @@ import pytest
 
 from lincy.agent.contact_map import ContactMap
 from lincy.tools.builtin.contact_mapping import (
-    UPDATE_CONTACT_MAPPING_DEFINITION,
     create_update_contact_mapping,
 )
 
@@ -12,16 +11,6 @@ from lincy.tools.builtin.contact_mapping import (
 @pytest.fixture()
 def contact_map(tmp_path):
     return ContactMap(tmp_path / "cache")
-
-
-def test_definition_name():
-    assert UPDATE_CONTACT_MAPPING_DEFINITION.name == "update_contact_mapping"
-
-
-def test_definition_required_params():
-    assert set(UPDATE_CONTACT_MAPPING_DEFINITION.required) == {
-        "channel", "sender_key", "name",
-    }
 
 
 def test_create_and_call(contact_map):

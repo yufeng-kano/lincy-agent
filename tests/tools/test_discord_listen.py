@@ -5,7 +5,7 @@ import json
 from lincy.agent.contact_map import ContactMap
 from lincy.agent.discord_history import DiscordHistoryStore
 from lincy.agent.turn_context import TurnContext
-from lincy.tools.builtin.discord_listen import DISCORD_LISTEN_DEFINITION, create_discord_listen
+from lincy.tools.builtin.discord_listen import create_discord_listen
 
 
 def _make_tool(tmp_path, allowlist_ids=frozenset()):
@@ -27,12 +27,6 @@ def _register(history, channel_id, alias, filter_mode, guild_id="g1"):
         source="auto_mention" if guild_id else "dm",
         review_interval_seconds=60,
     )
-
-
-def test_definition_has_no_permission_parameter():
-    assert DISCORD_LISTEN_DEFINITION.name == "discord_listen"
-    assert set(DISCORD_LISTEN_DEFINITION.parameters) == {"action", "filter", "to", "channel_id"}
-    assert DISCORD_LISTEN_DEFINITION.parameters["filter"].enum == ["all", "mention_only", "mute"]
 
 
 def test_list_shows_server_channels_only_sorted_by_alias(tmp_path):

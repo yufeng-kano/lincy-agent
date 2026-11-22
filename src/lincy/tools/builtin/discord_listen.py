@@ -116,11 +116,7 @@ def create_discord_listen(
                 known = sorted({str(e.get("alias") or "") for e in guild_entries} - {""})
                 hint = f" Known channels: {', '.join(known[:20])}." if known else ""
                 return f"Error: no followed Discord channel matches '{to}'.{hint}"
-        if (
-            target_id is None
-            and turn_context.channel == "discord"
-            and isinstance(turn_context.metadata, dict)
-        ):
+        if target_id is None and turn_context.channel == "discord":
             current = turn_context.metadata.get("channel_id")
             if isinstance(current, str) and current:
                 target_id = current

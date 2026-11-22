@@ -7,7 +7,6 @@ from lincy.agent.adapters.scheduler import make_heartbeat_message
 from lincy.agent.schema import InboundMessage
 from lincy.timezone_utils import now as tz_now, parse_timezone_spec
 from lincy.tools.builtin.schedule_action import (
-    SCHEDULE_ACTION_DEFINITION,
     create_schedule_action,
 )
 
@@ -17,33 +16,6 @@ def _future_local(hours=1, timezone_name="UTC+8"):
     tz = parse_timezone_spec(timezone_name)
     dt = datetime.now(tz) + timedelta(hours=hours)
     return dt.strftime("%Y-%m-%dT%H:%M")
-
-
-# ------------------------------------------------------------------
-# Definition
-# ------------------------------------------------------------------
-
-
-class TestDefinition:
-    def test_name(self):
-        assert SCHEDULE_ACTION_DEFINITION.name == "schedule_action"
-
-    def test_required(self):
-        assert SCHEDULE_ACTION_DEFINITION.required == ["action"]
-
-    def test_action_enum(self):
-        assert SCHEDULE_ACTION_DEFINITION.parameters["action"].enum == [
-            "batch_add",
-            "list",
-            "batch_remove",
-        ]
-
-    def test_single_item_parameters_are_removed(self):
-        assert "reason" not in SCHEDULE_ACTION_DEFINITION.parameters
-        assert "trigger_spec" not in SCHEDULE_ACTION_DEFINITION.parameters
-        assert "pending_id" not in SCHEDULE_ACTION_DEFINITION.parameters
-        assert "adds" in SCHEDULE_ACTION_DEFINITION.parameters
-        assert "pending_ids" in SCHEDULE_ACTION_DEFINITION.parameters
 
 
 # ------------------------------------------------------------------

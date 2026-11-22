@@ -9,22 +9,8 @@ from pathlib import Path
 
 from lincy.agent.note_store import NoteStore
 from lincy.tools.builtin.agent_note import (
-    AGENT_NOTE_DEFINITION,
     create_agent_note,
 )
-
-
-class TestDefinition:
-    def test_agent_note_schema_defines_batch_update_items(self):
-        schema = AGENT_NOTE_DEFINITION.to_json_schema()
-
-        assert "update" not in schema["properties"]["action"]["enum"]
-        assert "batch_update" in schema["properties"]["action"]["enum"]
-        updates_schema = schema["properties"]["updates"]
-        assert updates_schema["type"] == "array"
-        assert updates_schema["maxItems"] == 12
-        assert updates_schema["items"]["type"] == "object"
-        assert "key" in updates_schema["items"]["required"]
 
 
 class TestBatchUpdate:

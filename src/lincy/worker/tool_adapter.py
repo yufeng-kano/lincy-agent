@@ -242,14 +242,7 @@ def create_worker_tool(
             finally:
                 control_registry.unregister(worker_label)
 
-        busy = dispatch_background_task(
-            queue,
-            slots,
-            "WORKER",
-            _run_controlled,
-            format_background,
-        )
-        if busy is not None:
+        if not dispatch_background_task(queue, slots, _run_controlled, format_background):
             return (
                 "[WORKER BUSY] Too many worker tasks are already running. "
                 "Wait for a [worker, from system] result message before "
