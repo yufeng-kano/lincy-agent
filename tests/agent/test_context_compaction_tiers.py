@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 from lincy.agent.compaction import ContextCompactor
 from lincy.context.builder import ContextBuilder
 from lincy.context.conversation import Conversation
+from lincy.session.schema import SessionEntry
 
 
 def _seed_turns(conv: Conversation, count: int) -> None:
@@ -141,3 +142,35 @@ def test_compactor_only_result_satisfies_render_cache_contract():
     assert rendered[0].role == "system"
     assert rendered[1].role == "assistant"
     assert "lessons + agreements + follow-ups" in rendered[1].content
+
+
+def test_manual_compact_survives_a_restart(tmp_path):
+    """A restart resumes the newest session; it must hold the compacted history."""
+    from lincy.agent.core import AgentCore
+    from lincy.session import SessionManager
+
+    sessions_dir = tmp_path / "brain"
+    session_mgr = SessionManager(sessions_dir)
+    session_mgr.create("alice", "Alice")
+    core = AgentCore.__new__(AgentCore)
+    core.conversation = Conversation(on_message=session_mgr.append_message)
+    _seed_turns(core.conversation, 4)
+    core.builder = ContextBuilder(system_prompt="sys", preserve_turns=2)
+    core.session_mgr = session_mgr
+    core.compactor_agent = _StubCompactorAgent()
+    core.user_id = "alice"
+    core.display_name = "Alice"
+
+    assert core.run_manual_compact().changed is True
+    core.conversation.add("user", "after compact")
+
+    fresh = SessionManager(sessions_dir)
+    latest = fresh.list_recent("alice", limit=1)[0].session_id
+    resumed = fresh.load(latest)
+    expected = [entry.content for entry in core.conversation.get_messages()]
+    assert [entry.content for entry in resumed] == expected
+    assert expected[0].startswith("[Conversation summary before compaction]")
+    # The kept turns are already in the previous session's transcript, which
+    # recall greps; only the new exchange belongs in this one.
+    transcript = (sessions_dir / latest / "transcript.jsonl").read_text().splitlines()
+    assert [SessionEntry.model_validate_json(line).content for line in transcript] == ["after compact"]

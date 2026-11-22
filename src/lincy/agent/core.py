@@ -1282,11 +1282,11 @@ class AgentCore:
             self.turn_context.clear()
         self.console.print_info("Conversation cleared.")
 
-    def _rotate_session(self) -> None:
+    def _rotate_session(self, status: str = "refreshed") -> None:
         """Finalize the current session and persist current conversation to a new one."""
         if self.session_mgr is None:
             return
-        self.session_mgr.finalize("refreshed")
+        self.session_mgr.finalize(status)
         self.session_mgr.create(self.user_id, self.display_name)
         self.conversation.set_on_message(self.session_mgr.append_message)
         # Retained history is already in the previous session's transcript.

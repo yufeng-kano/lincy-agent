@@ -166,8 +166,8 @@ class ContextCompactor:
 
     def run_manual_compact(self) -> ContextCompactionResult:
         result = self.compact(preserve_turns=self._core.builder.preserve_turns, trigger="manual")
-        if result.changed and self._core.session_mgr is not None:
-            self._core.session_mgr.finalize("compacted")
-            self._core.session_mgr.create(self._core.user_id, self._core.display_name)
-            self._core.conversation.set_on_message(self._core.session_mgr.append_message)
+        if result.changed:
+            # A restart resumes the newest session, so it must carry the
+            # summary and kept turns, not start empty.
+            self._core._rotate_session("compacted")
         return result
