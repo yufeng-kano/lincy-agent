@@ -35,7 +35,6 @@ def main() -> None:
         screenshot_quality=80,
         max_tree_nodes=800,
         text_limit=200,
-        set_marks=False,
         default_input_source="com.apple.keylayout.ABC",
         settle_seconds=0.4,
     )

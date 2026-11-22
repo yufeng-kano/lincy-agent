@@ -46,7 +46,6 @@ from ..memory import (
 from ..memory.backup import MemoryBackupManager
 from ..session import SessionManager
 from ..session.schema import SessionEntry
-from ..skills import rebuild_personal_skills_index
 from ..timezone_utils import get_tz, now as tz_now
 from ..tools import FilteredToolRegistry, ToolRegistry
 from ..ui.sink import UiSink
@@ -287,23 +286,6 @@ class AgentCore:
         self.task_store = task_store
         self.note_store = note_store
         self._busy = threading.Event()
-
-    def _maybe_rescan_skills(self) -> None:
-        """Rescan skill roots if directory mtimes have changed."""
-        ctx = getattr(self.config, "context", None)
-        if ctx is None or not getattr(ctx, "skill_rescan", False):
-            return
-        skill_registry = getattr(self, "skill_registry", None)
-        if skill_registry is None:
-            return
-        if skill_registry.needs_rescan():
-            logger.info("Skill root changed; rescanning skills")
-            self.skill_registry = SkillGovernanceRegistry.load(
-                self.agent_os_dir,
-                governance_config=self.config.tools.skill_governance,
-            )
-            rebuild_personal_skills_index(self.agent_os_dir)
-            self.builder.reload_boot_files()
 
     def _telemetry(self) -> TokenTelemetry:
         telemetry = getattr(self, "_token_telemetry", None)
@@ -1793,8 +1775,6 @@ class AgentCore:
 
     def _process_inbound(self, msg: InboundMessage, receipt: Path | None) -> None:
         """Process one inbound message through the turn pipeline."""
-        self._maybe_rescan_skills()
-
         # Pre-sleep sync: memory sync only, no brain turn
         if msg.metadata.get("pre_sleep_sync"):
             self._handle_pre_sleep_sync(receipt)

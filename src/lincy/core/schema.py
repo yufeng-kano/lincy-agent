@@ -8,29 +8,18 @@ from pydantic import Field, field_validator, model_validator
 from ..timezone_utils import validate_timezone_spec
 from .schema_base import StrictConfigModel
 from .provider_schema import (
-    LLMProviderConfig as LLMProviderConfig,
     OllamaNativeToggleThinkingConfig as OllamaNativeToggleThinkingConfig,
     OllamaNativeEffortThinkingConfig as OllamaNativeEffortThinkingConfig,
-    OllamaNativeThinkingConfig as OllamaNativeThinkingConfig,
     OllamaNativeConfig as OllamaNativeConfig,
     OpenAIReasoningConfig as OpenAIReasoningConfig,
-    OpenAICapabilities as OpenAICapabilities,
-    OpenAIReasoningCapabilities as OpenAIReasoningCapabilities,
     OpenAIConfig as OpenAIConfig,
     DeepSeekThinkingConfig as DeepSeekThinkingConfig,
     DeepSeekConfig as DeepSeekConfig,
-    AnthropicAdaptiveThinkingConfig as AnthropicAdaptiveThinkingConfig,
-    AnthropicEnabledThinkingConfig as AnthropicEnabledThinkingConfig,
-    AnthropicDisabledThinkingConfig as AnthropicDisabledThinkingConfig,
-    AnthropicThinkingConfig as AnthropicThinkingConfig,
-    AnthropicOutputConfig as AnthropicOutputConfig,
     AnthropicConfig as AnthropicConfig,
     HeyrouteConfig as HeyrouteConfig,
     KanoProxyConfig as KanoProxyConfig,
     KanoProxyOpenAIConfig as KanoProxyOpenAIConfig,
     GeminiThinkingConfig as GeminiThinkingConfig,
-    GeminiCapabilities as GeminiCapabilities,
-    GeminiReasoningCapabilities as GeminiReasoningCapabilities,
     GeminiConfig as GeminiConfig,
     LiteLLMConfig as LiteLLMConfig,
     OpenRouterReasoningConfig as OpenRouterReasoningConfig,
@@ -186,13 +175,6 @@ class WebFetchConfig(StrictConfigModel):
     summarize_with_llm: bool = True
 
 
-class ScrollConfig(StrictConfigModel):
-    """Scroll behavior configuration."""
-
-    invert: bool = False
-    max_amount: int = Field(default=5, ge=1)
-
-
 class MemorySyncConfig(StrictConfigModel):
     """Side-channel refresh of the temp-memory state file.
 
@@ -223,17 +205,6 @@ class SkillGovernanceConfig(StrictConfigModel):
     rules: list[GovernanceRule] = Field(default_factory=list)
 
 
-class AppleAppsContextSyncConfig(StrictConfigModel):
-    """Deprecated compatibility shim for removed auto-sync behavior."""
-
-    enabled: bool = False
-    cooldown_seconds: int = Field(default=300, ge=0, le=86400)
-    calendar_window_hours: int = Field(default=36, ge=1, le=168)
-    calendar_max_events: int = Field(default=5, ge=1, le=20)
-    reminders_window_days: int = Field(default=7, ge=1, le=90)
-    reminders_max_items: int = Field(default=6, ge=1, le=20)
-
-
 class AppleAppsToolConfig(StrictConfigModel):
     """Configuration for macOS personal-app tools."""
 
@@ -242,9 +213,6 @@ class AppleAppsToolConfig(StrictConfigModel):
     max_search_results: int = Field(default=25, ge=1, le=200)
     photos_export_dir: str = "tmp/photos-exports"
     mail_export_dir: str = "tmp/mail-attachments"
-    context_sync: AppleAppsContextSyncConfig = Field(
-        default_factory=AppleAppsContextSyncConfig
-    )
 
 
 class AgentNoteToolConfig(StrictConfigModel):
@@ -275,22 +243,11 @@ class ToolsConfig(StrictConfigModel):
     apple_apps: AppleAppsToolConfig = Field(default_factory=AppleAppsToolConfig)
     web_fetch: WebFetchConfig = Field(default_factory=WebFetchConfig)
     web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)
-    scroll: ScrollConfig = Field(default_factory=ScrollConfig)
     memory_sync: MemorySyncConfig = Field(default_factory=MemorySyncConfig)
     skill_governance: SkillGovernanceConfig = Field(
         default_factory=SkillGovernanceConfig
     )
     agent_note: AgentNoteToolConfig = Field(default_factory=AgentNoteToolConfig)
-
-
-class CacheFingerprintConfig(StrictConfigModel):
-    """Controls which content is included in the render-cache fingerprint.
-
-    system_prompt is always included (no toggle).
-    """
-
-    boot_files: bool = False
-    boot_files_as_tool: bool = False
 
 
 class CacheConfig(StrictConfigModel):
@@ -300,7 +257,6 @@ class CacheConfig(StrictConfigModel):
     # Supported project-wide TTL tokens. Provider adapters may clamp further
     # (e.g. Anthropic-style breakpoints max out at 1h).
     ttl: Literal["ephemeral", "1h", "24h"] = "ephemeral"
-    fingerprint: CacheFingerprintConfig = Field(default_factory=CacheFingerprintConfig)
 
 
 class DesktopBackendConfig(StrictConfigModel):
@@ -310,7 +266,6 @@ class DesktopBackendConfig(StrictConfigModel):
     stale_text_max_chars: int = Field(default=2000, ge=200)
     max_tree_nodes: int = Field(default=800, ge=10)
     text_limit: int = Field(default=200, ge=10)
-    set_marks: bool = False
     default_input_source: str = Field(default="com.apple.keylayout.ABC", min_length=1)
     settle_seconds: float = Field(default=0.4, ge=0.0, le=5.0)
     repeat_limit: int = Field(default=3, ge=2)
@@ -374,13 +329,8 @@ class AgentConfig(StrictConfigModel):
     llm_request_timeout: float | None = Field(default=None, gt=0)
     llm_transient_retries: int = Field(default=1, ge=0)
     llm_rate_limit_retries: int = Field(default=5, ge=0)
-    # Memory searcher / editor specific
-    pre_parse_retries: int = Field(default=1, ge=0)
+    # Memory editor specific
     post_parse_retries: int = Field(default=1, ge=0)
-    context_bytes_limit: int | None = Field(default=None, gt=0)
-    max_results: int | None = Field(default=None, gt=0)
-    enforce_memory_path_constraints: bool = True
-    warn_on_failure: bool = True
     # GUI manager specific
     max_steps: int = Field(default=20, ge=1)
     allow_wait_tool: bool = True
@@ -518,7 +468,6 @@ class ContextConfig(StrictConfigModel):
             "memory/agent/temp-memory.md",
         ]
     )
-    skill_rescan: bool = False
     common_ground: CommonGroundConfig = Field(default_factory=CommonGroundConfig)
 
 
@@ -599,7 +548,6 @@ class DiscordChannelConfig(StrictConfigModel):
     send_delay_total_max: float = Field(default=20.0, ge=0)
     presence_mode: str = Field(default="auto", pattern=r"^(off|auto|keep_online)$")
     presence_refresh_seconds: int = Field(default=90, ge=10, le=600)
-    presence_idle_after_seconds: int = Field(default=300, ge=30, le=3600)
     auto_download_attachment_max_mb: int = Field(default=25, ge=1, le=200)
     auto_read_images: bool = True
     auto_read_images_in_dm: bool = True
@@ -613,24 +561,6 @@ class DiscordChannelConfig(StrictConfigModel):
     # Upper bound is the audio tool's file cap (MAX_AUDIO_FILE_BYTES in
     # tools/builtin/audio.py); a larger value would hint files the tool rejects.
     auto_read_audio_max_mb: int = Field(default=14, ge=1, le=14)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_legacy_fields(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            # Renamed: thinking_typing_refresh_seconds -> send_typing_refresh_seconds
-            if (
-                "thinking_typing_refresh_seconds" in data
-                and "send_typing_refresh_seconds" not in data
-            ):
-                data["send_typing_refresh_seconds"] = data.pop(
-                    "thinking_typing_refresh_seconds"
-                )
-            else:
-                data.pop("thinking_typing_refresh_seconds", None)
-            # Removed: thinking_typing (no-op, silently drop)
-            data.pop("thinking_typing", None)
-        return data
 
     @model_validator(mode="after")
     def _validate_ranges(self) -> "DiscordChannelConfig":
@@ -753,7 +683,6 @@ class AppSectionConfig(StrictConfigModel):
 
     agent_os_dir: str = "~/.agent"
     timezone: str = "UTC+8"
-    warn_on_failure: bool = True
     turn_failure_requeue_limit: int = Field(default=1, ge=0)
     turn_failure_requeue_delay_seconds: int = Field(default=60, ge=0)
     requeue_non_retryable_turn_failures: bool = False

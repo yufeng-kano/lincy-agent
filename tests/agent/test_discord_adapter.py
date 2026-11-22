@@ -1382,7 +1382,6 @@ class TestDiscordPresence:
         adapter, _, _ = _make_adapter(
             tmp_path,
             presence_mode="auto",
-            presence_idle_after_seconds=30,
         )
         adapter._client = SimpleNamespace(change_presence=AsyncMock())
         adapter._client_ready.set()

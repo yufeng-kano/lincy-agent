@@ -34,10 +34,6 @@ class FakeAx:
         )
         return snapshot, self.window
 
-    def draw_marks(self, shot, elements, *, max_width, quality):
-        self.calls.append(("marks", shot.width, len(elements), max_width, quality))
-        return ContentPart(type="image", media_type="image/jpeg", data="bWFyaw==", width=5, height=5)
-
     def raise_window(self, pid):
         self.calls.append(("raise", pid))
 
@@ -97,7 +93,7 @@ def fakes(monkeypatch):
 def make_backend(**overrides):
     params = dict(
         screenshot_max_width=1280, screenshot_quality=70, max_tree_nodes=800,
-        text_limit=200, set_marks=False,
+        text_limit=200,
         default_input_source="com.apple.keylayout.ABC", settle_seconds=0.0,
     )
     params.update(overrides)
@@ -124,12 +120,6 @@ class TestGetState:
         snapshot = make_backend(max_tree_nodes=50, text_limit=20).get_state()
         assert fakes.ax.calls[0][2:5] == (50, 20, "com.apple.inputmethod.TCIM.Zhuyin")
         assert snapshot.input_source == "com.apple.inputmethod.TCIM.Zhuyin"
-
-    def test_set_marks_draws_on_full_resolution(self, fakes):
-        snapshot = make_backend(set_marks=True).get_state()
-        assert fakes.shots == [(None, 70, None)]
-        assert fakes.ax.calls[-1] == ("marks", 10, 2, 1280, 70)
-        assert snapshot.screenshot.data == "bWFyaw=="
 
 
 class TestActions:

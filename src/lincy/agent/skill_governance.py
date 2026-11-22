@@ -72,44 +72,14 @@ class SkillGovernanceRegistry:
         agent_os_dir: Path,
         skills: dict[str, _RegisteredSkill],
         rules: list[GovernanceRule] | None = None,
-        governance_config: SkillGovernanceConfig | None = None,
     ):
         self._agent_os_dir = agent_os_dir
         self._skills = skills
         self._rules = rules or []
-        self._governance_config = governance_config or SkillGovernanceConfig()
         self._guide_index = {
             skill.guide_path.resolve(): skill.metadata.name
             for skill in skills.values()
         }
-        self._skill_mtimes = self._snapshot_skill_mtimes()
-
-    # -- hot reload -------------------------------------------------------
-
-    def _snapshot_skill_mtimes(self) -> dict[str, float]:
-        """Collect mtime of every SKILL.md across all roots."""
-        mtimes: dict[str, float] = {}
-        for skill_md in _iter_skill_entry_files(self._get_root_paths()):
-            try:
-                mtimes[str(skill_md)] = skill_md.stat().st_mtime
-            except OSError:
-                pass
-        return mtimes
-
-    def _get_root_paths(self) -> list[tuple[Path, bool]]:
-        """Return (root_path, is_external) for all configured roots."""
-        roots: list[tuple[Path, bool]] = [
-            (self._agent_os_dir / BUILTIN_SKILLS_DIR, False),
-            (self._agent_os_dir / PERSONAL_SKILLS_DIR, False),
-        ]
-        if self._governance_config.external_skills_dir:
-            ext = Path(self._governance_config.external_skills_dir).expanduser().resolve()
-            roots.append((ext, True))
-        return roots
-
-    def needs_rescan(self) -> bool:
-        """Check if any skill root has changed since last load."""
-        return self._snapshot_skill_mtimes() != self._skill_mtimes
 
     # -- loading ----------------------------------------------------------
 
@@ -122,7 +92,7 @@ class SkillGovernanceRegistry:
     ) -> "SkillGovernanceRegistry":
         """Load skills from three roots with priority-based dedup."""
         # Read-only: personal-skills/index.md is rebuilt by the host's validate
-        # stage and by AgentCore's skill rescan, so loading stays side-effect free.
+        # stage, so loading stays side-effect free.
         config = governance_config or SkillGovernanceConfig()
         skills: dict[str, _RegisteredSkill] = {}
 
@@ -154,7 +124,6 @@ class SkillGovernanceRegistry:
             agent_os_dir=agent_os_dir,
             skills=skills,
             rules=rules,
-            governance_config=config,
         )
 
     # -- prerequisite lookup ----------------------------------------------
@@ -357,7 +326,7 @@ def _scan_skill_root(
     *,
     is_external: bool = False,
 ) -> None:
-    """Scan one root using the same entry discovery as hot reload."""
+    """Scan one skill root and register every skill package found."""
     for skill_md in _iter_skill_entry_files([(root, is_external)]):
         registered = _load_skill_from_dir(
             agent_os_dir,
