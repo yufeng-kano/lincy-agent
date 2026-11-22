@@ -48,12 +48,3 @@ class WorkspaceBackup:
             shutil.copytree(item, backup_path / name, ignore=_ignore_skip_dirs)
 
         return backup_path
-
-    def list_backups(self) -> list[Path]:
-        """List all existing backups, newest first."""
-        if not self.backups_dir.exists():
-            return []
-        return sorted(
-            [d for d in self.backups_dir.iterdir() if d.is_dir()],
-            reverse=True,
-        )

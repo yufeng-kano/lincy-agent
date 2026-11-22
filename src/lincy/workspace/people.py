@@ -161,24 +161,14 @@ def _parse_people_table(lines: list[str]) -> list[PersonEntry]:
     return entries
 
 
-def load_people_index(index_path: Path) -> tuple[list[PersonEntry], str | None]:
-    """Load people/index.md entries and return legacy content if present."""
+def load_people_index(index_path: Path) -> list[PersonEntry]:
+    """Load people/index.md entries."""
     if not index_path.exists():
-        return [], None
-
-    content = index_path.read_text(encoding="utf-8")
-    lines = content.splitlines()
-    entries = _parse_people_table(lines)
-    has_table_header = any(line.strip().lower() == _PEOPLE_TABLE_HEADER for line in lines)
-
-    if entries or has_table_header:
-        return entries, None
-
-    legacy = content.strip()
-    return [], legacy if legacy else None
+        return []
+    return _parse_people_table(index_path.read_text(encoding="utf-8").splitlines())
 
 
-def save_people_index(index_path: Path, entries: list[PersonEntry], legacy: str | None) -> None:
+def save_people_index(index_path: Path, entries: list[PersonEntry]) -> None:
     """Save people/index.md in a stable, parseable format."""
     header = [
         "# People Index",
@@ -202,14 +192,6 @@ def save_people_index(index_path: Path, entries: list[PersonEntry], legacy: str 
         rows.append(f"| {entry.user_id} | {entry.display_name} | {aliases} | {last_seen} |")
 
     lines = header + rows
-    if legacy:
-        lines += [
-            "",
-            "## Legacy",
-            "",
-            legacy,
-        ]
-
     index_path.parent.mkdir(parents=True, exist_ok=True)
     index_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -269,13 +251,13 @@ def sync_people_index_entry(memory_dir: Path, user_id: str, *, seen_date: str | 
     normalized_id = normalize_user_id(user_id)
     people_dir = memory_dir / "people"
     index_path = people_dir / "index.md"
-    entries, legacy = load_people_index(index_path)
+    entries = load_people_index(index_path)
     user_dir = people_dir / normalized_id
 
     if not _has_person_memory_files(user_dir):
         updated = remove_person_entry(entries, normalized_id)
         if len(updated) != len(entries):
-            save_people_index(index_path, updated, legacy)
+            save_people_index(index_path, updated)
         return
 
     existing = next((e for e in entries if e.user_id == normalized_id), None)
@@ -286,7 +268,7 @@ def sync_people_index_entry(memory_dir: Path, user_id: str, *, seen_date: str | 
     )
     effective_seen = seen_date or (existing.last_seen if existing is not None else None) or date.today().isoformat()
     updated = upsert_person_entry(entries, normalized_id, display_name, seen_date=effective_seen)
-    save_people_index(index_path, updated, legacy)
+    save_people_index(index_path, updated)
 
 
 def resolve_user_selector(memory_dir: Path, user_selector: str) -> tuple[str, str]:
@@ -298,7 +280,7 @@ def resolve_user_selector(memory_dir: Path, user_selector: str) -> tuple[str, st
     people_dir = memory_dir / "people"
     index_path = people_dir / "index.md"
 
-    entries, legacy = load_people_index(index_path)
+    entries = load_people_index(index_path)
 
     candidate_id = raw.lower()
     if USER_ID_PATTERN.fullmatch(candidate_id):
@@ -308,7 +290,7 @@ def resolve_user_selector(memory_dir: Path, user_selector: str) -> tuple[str, st
         )
         seen_date = date.today().isoformat()
         updated = upsert_person_entry(entries, candidate_id, display_name, seen_date=seen_date)
-        save_people_index(index_path, updated, legacy)
+        save_people_index(index_path, updated)
         return candidate_id, display_name
 
     matches = [
@@ -325,7 +307,7 @@ def resolve_user_selector(memory_dir: Path, user_selector: str) -> tuple[str, st
             matches[0].display_name,
             seen_date=seen_date,
         )
-        save_people_index(index_path, updated, legacy)
+        save_people_index(index_path, updated)
         return matches[0].user_id, matches[0].display_name
 
     if len(matches) > 1:
@@ -349,7 +331,7 @@ def resolve_user_selector(memory_dir: Path, user_selector: str) -> tuple[str, st
 
     seen_date = date.today().isoformat()
     updated = upsert_person_entry(entries, user_id, display_name, seen_date=seen_date)
-    save_people_index(index_path, updated, legacy)
+    save_people_index(index_path, updated)
     return user_id, display_name
 
 
