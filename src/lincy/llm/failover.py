@@ -66,10 +66,6 @@ class ServedCandidate:
     label: str
     index: int
 
-    @property
-    def is_fallback(self) -> bool:
-        return self.index > 0
-
 
 # Telemetry needs the winning candidate, but the failover client sits *below*
 # the session debug wrapper and cannot reach it through the return value.
@@ -127,18 +123,8 @@ class _CooldownRegistry:
             if current is None or deadline > current:
                 self._deadlines[key] = deadline
 
-    def clear(self) -> None:
-        with self._lock:
-            self._deadlines.clear()
-
 
 _COOLDOWNS = _CooldownRegistry()
-
-
-def reset_failover_cooldowns() -> None:
-    """Clear shared failover cooldowns (tests / debugging)."""
-
-    _COOLDOWNS.clear()
 
 
 def order_values_by_cooldown(items: Sequence[tuple[str, T]]) -> list[T]:
@@ -199,16 +185,12 @@ def llm_failover_key(config: Any) -> str:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
-_extract_http_error_detail = extract_http_status_error_detail
-_parse_retry_after_seconds = parse_retry_after_seconds
-
-
 def _failover_cooldown_seconds(
     exc: Exception,
     default_cooldown_seconds: int,
 ) -> float:
     if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None:
-        retry_after = _parse_retry_after_seconds(
+        retry_after = parse_retry_after_seconds(
             exc.response.headers.get("Retry-After")
         )
         if retry_after is not None:
@@ -229,7 +211,7 @@ def _should_failover(exc: Exception) -> bool:
         return False
     # The shared extractor prefers message/detail before error.code, so
     # availability phrases remain matchable when both are present.
-    return any(pattern.search(_extract_http_error_detail(exc)) for pattern in _FAILOVER_ERROR_PATTERNS)
+    return any(pattern.search(extract_http_status_error_detail(exc)) for pattern in _FAILOVER_ERROR_PATTERNS)
 
 
 def _is_signature_error(exc: Exception) -> bool:
@@ -237,7 +219,7 @@ def _is_signature_error(exc: Exception) -> bool:
         isinstance(exc, httpx.HTTPStatusError)
         and exc.response is not None
         and exc.response.status_code == 400
-        and _SIGNATURE_ERROR_PATTERN.search(_extract_http_error_detail(exc)) is not None
+        and _SIGNATURE_ERROR_PATTERN.search(extract_http_status_error_detail(exc)) is not None
     )
 
 
@@ -292,7 +274,7 @@ def _replayable_messages(
 def _format_error(exc: Exception) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
         status = exc.response.status_code if exc.response is not None else "unknown"
-        detail = _extract_http_error_detail(exc)
+        detail = extract_http_status_error_detail(exc)
         return f"http {status}" + (f" ({detail})" if detail else "")
     return exc.__class__.__name__
 

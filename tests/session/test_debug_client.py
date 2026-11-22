@@ -1,14 +1,17 @@
 import httpx
 import pytest
 
-from lincy.llm.failover import (
-    FailoverCandidate,
-    reset_failover_cooldowns,
-    with_llm_failover,
-)
+from lincy.llm import failover
+from lincy.llm.failover import FailoverCandidate, with_llm_failover
 from lincy.llm.chat_response import report_chat_response
 from lincy.llm.schema import LLMResponse, Message
 from lincy.session.debug_client import wrap_llm_client_with_session_debug
+
+
+@pytest.fixture(autouse=True)
+def _fresh_failover_cooldowns(monkeypatch):
+    # Cooldowns are process-global; isolate each test from the others.
+    monkeypatch.setattr(failover, "_COOLDOWNS", failover._CooldownRegistry())
 
 
 class _Sink:
@@ -120,7 +123,6 @@ class _ChainClient:
 
 
 def test_debug_wrapper_records_the_fallback_that_served():
-    reset_failover_cooldowns()
     sink = _RecordingSink()
     wrapped = wrap_llm_client_with_session_debug(
         _failover_client(
@@ -142,11 +144,9 @@ def test_debug_wrapper_records_the_fallback_that_served():
         "deepseek-v3",
         1,
     )
-    reset_failover_cooldowns()
 
 
 def test_debug_wrapper_records_served_candidate_on_failure():
-    reset_failover_cooldowns()
     sink = _RecordingSink()
     wrapped = wrap_llm_client_with_session_debug(
         _failover_client(
@@ -165,7 +165,6 @@ def test_debug_wrapper_records_served_candidate_on_failure():
     served = sink.failed[0]
     assert served is not None
     assert served.provider == "heyroute"
-    reset_failover_cooldowns()
 
 
 def test_debug_wrapper_leaves_served_unknown_without_failover():

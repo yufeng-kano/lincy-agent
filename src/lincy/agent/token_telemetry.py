@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from ..llm import LLMResponse
 
 _READ_CACHE_MEASURABLE_PROVIDERS = frozenset({
-    "anthropic", "deepseek", "heyroute", "kano_proxy", "openai", "openrouter",
+    "anthropic", "kano_proxy", "openai", "openrouter",
 })
 
 

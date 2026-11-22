@@ -1,4 +1,4 @@
-"""Tests for multimodal _convert_messages in all three providers."""
+"""Tests for multimodal _convert_messages in the OpenAI-compatible and Anthropic adapters."""
 
 from lincy.llm.schema import ContentPart, Message, ToolCall
 
@@ -192,62 +192,6 @@ class TestAnthropicMultimodal:
         assert isinstance(payload.content, list)
 
 
-class TestGeminiMultimodal:
-    def _make_client(self):
-        from lincy.llm.providers.gemini import GeminiClient
-        from lincy.core.schema import GeminiConfig
-        config = GeminiConfig(
-            model="test",
-            api_key="test-key",
-        )
-        return GeminiClient(config)
-
-    def test_tool_result_with_image(self):
-        client = self._make_client()
-        messages = [
-            Message(
-                role="tool",
-                content=[
-                    ContentPart(type="text", text="Image loaded"),
-                    ContentPart(type="image", media_type="image/png", data="abc123", width=100, height=100),
-                ],
-                tool_call_id="call_1",
-                name="read_image",
-            ),
-        ]
-        system, contents = client._convert_messages(messages)
-        assert len(contents) == 1
-        content = contents[0]
-        assert content.role == "user"
-        # Should have function_response + inline_data parts
-        assert len(content.parts) == 2
-        assert content.parts[0].function_response is not None
-        assert content.parts[0].function_response.response["result"] == "Image loaded"
-        assert content.parts[1].inline_data is not None
-        assert content.parts[1].inline_data.data == "abc123"
-        assert content.parts[1].inline_data.mime_type == "image/png"
-
-    def test_user_message_with_image(self):
-        client = self._make_client()
-        messages = [
-            Message(
-                role="user",
-                content=[
-                    ContentPart(type="text", text="What is this?"),
-                    ContentPart(type="image", media_type="image/jpeg", data="xyz", width=50, height=50),
-                ],
-            ),
-        ]
-        system, contents = client._convert_messages(messages)
-        assert len(contents) == 1
-        content = contents[0]
-        assert content.role == "user"
-        assert len(content.parts) == 2
-        assert content.parts[0].text == "What is this?"
-        assert content.parts[1].inline_data is not None
-        assert content.parts[1].inline_data.mime_type == "image/jpeg"
-
-
 class TestAudioParts:
     def _audio_message(self, role="user", **kwargs):
         return Message(
@@ -287,14 +231,6 @@ class TestAudioParts:
         )
         with pytest.raises(ValueError, match="Unsupported audio media type"):
             client._convert_messages([message])
-
-    def test_gemini_maps_inline_data(self):
-        client = TestGeminiMultimodal._make_client(self)
-        _, contents = client._convert_messages([self._audio_message()])
-        part = contents[0].parts[1]
-        assert part.inline_data is not None
-        assert part.inline_data.mime_type == "audio/ogg"
-        assert part.inline_data.data == "b64"
 
     def test_anthropic_rejects_audio(self):
         import pytest

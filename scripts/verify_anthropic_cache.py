@@ -105,37 +105,6 @@ def _send(label: str, client, messages: list[Message]) -> LLMResponse:
     return response
 
 
-def _verify_payload_bp3(client, messages: list[Message]) -> bool:
-    """Verify BP3 cache_control survives the full Pydantic serialization pipeline.
-
-    This catches regressions where AnthropicMessagePayload coerces dicts
-    into Pydantic models that drop cache_control.
-    """
-    system, chat_msgs = client._convert_messages(messages)
-    serialized = client._serialize_messages(chat_msgs)
-
-    # Check system blocks
-    sys_bp = 0
-    if isinstance(system, list):
-        sys_bp = sum(1 for b in system if "cache_control" in b)
-
-    # Check chat messages for BP3
-    chat_bp = 0
-    for m in serialized:
-        if not isinstance(m.get("content"), list):
-            continue
-        for block in m["content"]:
-            cc = block.get("cache_control")
-            if cc is not None and cc:
-                chat_bp += 1
-
-    print(f"  Payload check: system BPs={sys_bp}, chat BPs={chat_bp}")
-    if chat_bp == 0:
-        print(f"  {FAIL}: BP3 cache_control lost in Pydantic serialization!")
-        return False
-    return True
-
-
 def _describe_bp(messages: list[Message], label: str = "BP") -> None:
     """Print cache breakpoint locations for debugging."""
     for idx, msg in enumerate(messages):

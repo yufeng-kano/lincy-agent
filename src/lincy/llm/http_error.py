@@ -98,11 +98,6 @@ def is_transient_error(exc: Exception, *, include_parse_errors: bool = False) ->
     return isinstance(exc, httpx.HTTPStatusError) and exc.response is not None and exc.response.status_code in _TRANSIENT_STATUS_CODES
 
 
-def format_http_error(status: int | str, body: str = "") -> str:
-    detail = extract_http_error_detail(body)
-    return f"HTTP {status}: {detail}" if detail else f"HTTP {status}"
-
-
 def classify_http_status_error(exc: httpx.HTTPStatusError) -> str | None:
     if exc.response is None:
         return None

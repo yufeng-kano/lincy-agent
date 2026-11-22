@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from lincy.core.schema import (
     AnthropicConfig,
-    DeepSeekConfig,
-    DeepSeekThinkingConfig,
     OllamaNativeConfig,
     OllamaNativeToggleThinkingConfig,
 )
@@ -48,10 +46,6 @@ def test_provider_response_schema_capabilities_match_adapter_support():
         model="qwen3.5:9b",
         thinking=OllamaNativeToggleThinkingConfig(mode="toggle", enabled=False),
     ).supports_response_schema() is True
-    assert DeepSeekConfig(
-        model="deepseek-v4-flash",
-        thinking=DeepSeekThinkingConfig(enabled=False),
-    ).supports_response_schema() is False
 
 
 def test_memory_edit_planner_uses_native_response_schema_when_supported():

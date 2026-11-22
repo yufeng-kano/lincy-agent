@@ -31,11 +31,7 @@ def _map_reasoning_effort(
                 )
             return override
 
-    if reasoning is None:
-        return None
-    if reasoning.effort is not None:
-        return reasoning.effort
-    return None
+    return reasoning.effort if reasoning is not None else None
 
 
 class OpenAIClient(OpenAICompatibleClient):
