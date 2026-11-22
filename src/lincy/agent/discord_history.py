@@ -9,7 +9,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from ..timezone_utils import now as tz_now
-import hashlib
 import json
 import logging
 from pathlib import Path
@@ -21,10 +20,6 @@ logger = logging.getLogger(__name__)
 
 _MAX_PREVIEW_CHARS = 200
 _BAD_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
-
-
-def _utc_now() -> datetime:
-    return tz_now()
 
 
 def _parse_iso(dt: str | None) -> datetime | None:
@@ -67,7 +62,6 @@ class DiscordHistoryStore:
         self.base_dir = cache_dir / "discord"
         self.history_dir = self.base_dir / "history"
         self.media_dir = self.base_dir / "media"
-        self.image_summaries_dir = self.base_dir / "image_summaries"
         self._registry_path = self.base_dir / "channel_registry.json"
         self._cursors_path = self.base_dir / "cursors.json"
         self._lock = threading.Lock()
@@ -84,7 +78,6 @@ class DiscordHistoryStore:
     def _ensure_dirs(self) -> None:
         self.history_dir.mkdir(parents=True, exist_ok=True)
         self.media_dir.mkdir(parents=True, exist_ok=True)
-        self.image_summaries_dir.mkdir(parents=True, exist_ok=True)
 
     def _load(self) -> None:
         self._registry = self._load_json_dict(self._registry_path)
@@ -138,7 +131,7 @@ class DiscordHistoryStore:
         review_interval_seconds: int | None = None,
         extra: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        now = _utc_now().isoformat()
+        now = tz_now().isoformat()
         with self._lock:
             existing = self._registry.get(channel_id, {})
             created_at = existing.get("created_at", now)
@@ -172,7 +165,7 @@ class DiscordHistoryStore:
             if entry is None:
                 return None
             entry["filter"] = filter_mode
-            entry["updated_at"] = _utc_now().isoformat()
+            entry["updated_at"] = tz_now().isoformat()
             self._persist_registry()
             return dict(entry)
 
@@ -191,7 +184,7 @@ class DiscordHistoryStore:
         message_id: str | None = None,
         seen_at: str | None = None,
     ) -> None:
-        now = seen_at or _utc_now().isoformat()
+        now = seen_at or tz_now().isoformat()
         with self._lock:
             if channel_id in self._registry:
                 self._registry[channel_id]["last_seen_at"] = now
@@ -210,7 +203,6 @@ class DiscordHistoryStore:
             self._cursors[channel_id] = entry
         entry.setdefault("next_event_seq", 1)
         entry.setdefault("last_reviewed_seq", 0)
-        entry.setdefault("last_immediate_seq", 0)
         entry.setdefault("last_seen_message_id", None)
         entry.setdefault("last_seen_at", None)
         entry.setdefault("last_review_at", None)
@@ -226,18 +218,15 @@ class DiscordHistoryStore:
         channel_id: str,
         *,
         seq: int,
-        immediate: bool = False,
         record_review_time: bool = True,
     ) -> None:
         with self._lock:
             cursor = self._ensure_cursor(channel_id)
             cursor["last_reviewed_seq"] = max(int(cursor["last_reviewed_seq"]), seq)
-            if immediate:
-                cursor["last_immediate_seq"] = max(int(cursor["last_immediate_seq"]), seq)
             # last_review_at throttles periodic reviews, so only a review that
             # actually reached the agent should move it.
             if record_review_time:
-                cursor["last_review_at"] = _utc_now().isoformat()
+                cursor["last_review_at"] = tz_now().isoformat()
             self._persist_cursors()
 
     def _history_path(self, channel_id: str) -> Path:
@@ -313,7 +302,7 @@ class DiscordHistoryStore:
         by_message_id: dict[str, dict[str, Any]] = {}
         cutoff: datetime | None = None
         if since_minutes is not None:
-            cutoff = _utc_now() - timedelta(minutes=since_minutes)
+            cutoff = tz_now() - timedelta(minutes=since_minutes)
 
         for evt in events:
             message_id = str(evt.get("message_id") or "").strip()
@@ -420,38 +409,6 @@ class DiscordHistoryStore:
             if not cand.exists():
                 return cand
             i += 1
-
-    def compute_sha256(self, path: Path) -> str:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(1024 * 1024), b""):
-                if not chunk:
-                    break
-                h.update(chunk)
-        return h.hexdigest()
-
-    def get_image_summary(self, sha256_hex: str) -> dict[str, Any] | None:
-        path = self.image_summaries_dir / f"{sha256_hex}.json"
-        if not path.exists():
-            return None
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            logger.warning("Failed to load image summary cache %s", path.name)
-            return None
-        if not isinstance(raw, dict):
-            return None
-        return raw
-
-    def put_image_summary(self, sha256_hex: str, data: dict[str, Any]) -> None:
-        path = self.image_summaries_dir / f"{sha256_hex}.json"
-        payload = dict(data)
-        payload.setdefault("sha256", sha256_hex)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
 
     @staticmethod
     def preview_text(text: str | None, *, max_chars: int = _MAX_PREVIEW_CHARS) -> str | None:

@@ -711,7 +711,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
             discord_adapter = DiscordAdapter(
                 token=discord_token,
                 contact_map=contact_map,
-                thread_registry=thread_registry,
                 config=discord_cfg,
                 history_store=discord_history_store,
             )
@@ -918,8 +917,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
 
         scheduler_adapter = SchedulerAdapter(
             interval=config.heartbeat.interval,
-            enqueue_startup=config.heartbeat.enqueue_startup,
-            enqueue_upgrade_notice=config.heartbeat.enqueue_upgrade_notice,
             upgrade_message=inputs.upgrade_message,
             quiet_windows=config.heartbeat.parsed_quiet_windows(),
         )

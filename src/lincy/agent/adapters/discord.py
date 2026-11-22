@@ -10,7 +10,6 @@ from ...timezone_utils import now as tz_now
 import logging
 import random
 import threading
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,16 +23,11 @@ from .formatting import format_attachment_lines
 
 if TYPE_CHECKING:
     from ..core import AgentCore
-    from ..thread_registry import ThreadRegistry
     from ...core.schema import DiscordChannelConfig
 
 logger = logging.getLogger(__name__)
 
 _DISCORD_MAX_MESSAGE_CHARS = 2000
-
-
-def _utc_now() -> datetime:
-    return tz_now()
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -116,10 +110,7 @@ def _message_mentions_user(message: Any, user_id: str | None) -> bool:
 
 
 def _filter_allows(filter_mode: str, mentions_self: bool) -> bool:
-    """Channel filter shared by new messages and edits.
-
-    Unknown values (the old from_contacts) fall through to mention_only.
-    """
+    """Channel filter shared by new messages and edits."""
     if filter_mode == "mute":
         return False
     if mentions_self:
@@ -181,13 +172,11 @@ class DiscordAdapter:
         *,
         token: str,
         contact_map: ContactMap,
-        thread_registry: "ThreadRegistry" | None,
         config: "DiscordChannelConfig",
         history_store: DiscordHistoryStore,
     ) -> None:
         self._token = token
         self._contact_map = contact_map
-        self._thread_registry = thread_registry  # intentionally unused in v1
         self._config = config
         self._history = history_store
 
@@ -206,16 +195,9 @@ class DiscordAdapter:
         self._mention_buffers: dict[str, _DebounceBuffer] = {}
         self._periodic_task: asyncio.Task[Any] | None = None
         self._presence_task: asyncio.Task[Any] | None = None
-        self._typing_task: asyncio.Task[Any] | None = None
-        self._typing_target_channel_id: str | None = None
-        self._presence_last_active_monotonic: float = time.monotonic()
         self._presence_last_status: str | None = None
         self._startup_catchup_done = False
         self._handling_ids: set[str] = set()
-
-    @property
-    def attachments_dir(self) -> str:
-        return str(self._history.media_dir)
 
     @property
     def history_store(self) -> DiscordHistoryStore:
@@ -252,9 +234,7 @@ class DiscordAdapter:
         future.result(timeout=30)
 
     def on_turn_start(self, channel: str) -> None:
-        if channel != "discord":
-            return
-        self._mark_presence_active()
+        pass
 
     def on_turn_complete(self) -> None:
         pass
@@ -294,8 +274,6 @@ class DiscordAdapter:
         if self._stop_event.is_set():
             return
         client = self._build_client()
-        if client is None:
-            return
         self._client = client
         self._periodic_task = asyncio.create_task(self._periodic_review_loop())
         if self._config.presence_mode != "off":
@@ -322,7 +300,6 @@ class DiscordAdapter:
 
     async def _shutdown_async(self) -> None:
         self._flush_all_pending_buffers()
-        await self._stop_thinking_typing()
         for handle in list(self._timers.values()):
             handle.cancel()
         self._timers.clear()
@@ -359,12 +336,8 @@ class DiscordAdapter:
                     channel_id, exc_info=True,
                 )
 
-    def _build_client(self) -> Any | None:
-        try:
-            import discord  # type: ignore
-        except ImportError:
-            logger.error("discord.py-self not installed; Discord adapter disabled")
-            return None
+    def _build_client(self) -> Any:
+        import discord  # type: ignore
 
         adapter = self
 
@@ -373,7 +346,6 @@ class DiscordAdapter:
                 user = getattr(self, "user", None)
                 uid = getattr(user, "id", None)
                 adapter._self_user_id = str(uid) if uid is not None else None
-                adapter._mark_presence_active()
                 adapter._client_ready.set()
                 logger.info(
                     "Discord adapter ready as %s",
@@ -392,33 +364,12 @@ class DiscordAdapter:
                 del when
                 adapter._handle_typing(_channel_id(channel), str(getattr(user, "id", "")))
 
-        kwargs: dict[str, Any] = {}
-        intents_cls = getattr(discord, "Intents", None)
-        if intents_cls is not None:
-            try:
-                intents = intents_cls.default()
-                for attr in (
-                    "guilds",
-                    "messages",
-                    "dm_messages",
-                    "message_content",
-                    "typing",
-                    "dm_typing",
-                ):
-                    if hasattr(intents, attr):
-                        setattr(intents, attr, True)
-                kwargs["intents"] = intents
-            except Exception:
-                logger.debug("Discord intents setup failed", exc_info=True)
-        try:
-            return _DiscordClient(**kwargs)
-        except TypeError:
-            return _DiscordClient()
+        # discord.py-self has no gateway intents: a user session receives everything.
+        return _DiscordClient()
 
     # -- Sending ------------------------------------------------------
 
     async def _async_send(self, message: OutboundMessage) -> None:
-        self._mark_presence_active()
         client = self._client
         if client is None:
             logger.warning("Discord send: no client")
@@ -521,8 +472,6 @@ class DiscordAdapter:
 
     async def _wait_before_send_with_typing(self, channel: Any, delay: float) -> None:
         delay_f = max(0.0, float(delay))
-        # Safety net: cancel any lingering typing task before send-phase delay.
-        await self._stop_thinking_typing()
         if delay_f <= 0:
             return
 
@@ -530,7 +479,8 @@ class DiscordAdapter:
         remaining = delay_f
         while remaining > 0 and not self._stop_event.is_set():
             try:
-                await self._send_typing_once(channel)
+                # Awaiting typing() sends one indicator; async-with would start a loop.
+                await channel.typing()
             except Exception:
                 logger.debug("Discord send-phase typing failed", exc_info=True)
                 break
@@ -565,24 +515,14 @@ class DiscordAdapter:
             uid_int = int(user_id)
         except (TypeError, ValueError):
             return None
-        user = None
-        get_user = getattr(client, "get_user", None)
-        if callable(get_user):
-            user = get_user(uid_int)
+        user = client.get_user(uid_int)
         if user is None:
-            fetch_user = getattr(client, "fetch_user", None)
-            if callable(fetch_user):
-                try:
-                    user = await fetch_user(uid_int)
-                except Exception:
-                    logger.debug("Discord fetch_user failed for %s", user_id, exc_info=True)
-        if user is None:
-            return None
-        create_dm = getattr(user, "create_dm", None)
-        if callable(create_dm):
-            return await create_dm()
-        dm_channel = getattr(user, "dm_channel", None)
-        return dm_channel
+            try:
+                user = await client.fetch_user(uid_int)
+            except Exception:
+                logger.debug("Discord fetch_user failed for %s", user_id, exc_info=True)
+                return None
+        return await user.create_dm()
 
     def _build_reply_reference(
         self,
@@ -602,10 +542,8 @@ class DiscordAdapter:
                 return get_partial(mid_int)
             except Exception:
                 pass
-        try:
-            import discord  # type: ignore
-        except ImportError:
-            return None
+        import discord  # type: ignore
+
         try:
             return discord.MessageReference(  # type: ignore[attr-defined]
                 message_id=mid_int,
@@ -619,10 +557,8 @@ class DiscordAdapter:
     async def _build_discord_files(self, attachments: list[str]) -> list[Any]:
         if not attachments:
             return []
-        try:
-            import discord  # type: ignore
-        except ImportError:
-            return []
+        import discord  # type: ignore
+
         files: list[Any] = []
         for path in attachments:
             try:
@@ -681,7 +617,6 @@ class DiscordAdapter:
                     self._history.advance_seen_cursor(channel_id, str(getattr(message, "id", "")))
                 return
 
-        self._mark_presence_active()
         snapshot = await self._snapshot_message(message, mentions_self=mentions_self)
         if snapshot is None:
             return
@@ -722,7 +657,7 @@ class DiscordAdapter:
             self._reset_timer(f"dm:{channel_id}", self._flush_dm_buffer, channel_id)
             return
 
-        # Guild immediate review on mention (or reply-to-self in future)
+        # Guild immediate review on mention
         if mentions_self:
             self._buffer_mention(channel_id, seq, snapshot)
             self._reset_timer(
@@ -916,8 +851,8 @@ class DiscordAdapter:
         is_dm = _is_dm_channel(channel)
         msg_id = str(getattr(message, "id", ""))
         created_at = getattr(message, "created_at", None)
-        event_time = _iso(_utc_now())
-        message_time = _iso(created_at if isinstance(created_at, datetime) else _utc_now())
+        event_time = _iso(tz_now())
+        message_time = _iso(created_at if isinstance(created_at, datetime) else tz_now())
         author_id = str(getattr(author, "id", ""))
         author_name = _safe_text(getattr(author, "name", ""))
         author_display = _display_name(author)
@@ -1014,8 +949,8 @@ class DiscordAdapter:
         if author is None and self._client is not None:
             author = getattr(self._client, "user", None)
         created_at = getattr(sent_msg, "created_at", None)
-        msg_time = _iso(created_at) if isinstance(created_at, datetime) else _iso(_utc_now())
-        now = _iso(_utc_now())
+        msg_time = _iso(created_at) if isinstance(created_at, datetime) else _iso(tz_now())
+        now = _iso(tz_now())
         return {
             "event_time": now,
             "channel_id": _channel_id(target_channel),
@@ -1104,10 +1039,8 @@ class DiscordAdapter:
                 "local_path": None,
                 "is_image": bool(content_type and content_type.startswith("image/")),
                 "is_audio": bool(content_type and content_type.startswith("audio/")),
-                "image_summary": None,
                 "needs_summary": False,
                 "needs_audio_summary": False,
-                "sha256": None,
                 "download_note": None,
             }
 
@@ -1138,20 +1071,14 @@ class DiscordAdapter:
                 else:
                     item["download_note"] = "download failed"
 
-            if item["is_image"] and item["local_path"]:
-                local_path = Path(item["local_path"])
-                sha = self._history.compute_sha256(local_path)
-                item["sha256"] = sha
-                cached = self._history.get_image_summary(sha)
-                if cached and isinstance(cached.get("summary"), str):
-                    item["image_summary"] = cached["summary"]
-                elif (
-                    should_auto_read
-                    and (size_int is None or size_int <= max_auto_read_bytes)
-                    and image_hint_count < self._config.auto_read_image_max_per_batch
-                ):
-                    item["needs_summary"] = True
-                    image_hint_count += 1
+            if (
+                should_auto_read
+                and item["local_path"]
+                and (size_int is None or size_int <= max_auto_read_bytes)
+                and image_hint_count < self._config.auto_read_image_max_per_batch
+            ):
+                item["needs_summary"] = True
+                image_hint_count += 1
             if (
                 should_auto_listen
                 and item["local_path"]
@@ -1163,15 +1090,6 @@ class DiscordAdapter:
                 audio_hint_count += 1
             result.append(item)
         return result
-
-    def _append_attachment_lines(
-        self,
-        lines: list[str],
-        attachments: list[dict[str, Any]],
-        *,
-        indent: str = "",
-    ) -> None:
-        lines.extend(format_attachment_lines(attachments, indent=indent))
 
     async def _download_attachment(
         self,
@@ -1254,7 +1172,7 @@ class DiscordAdapter:
             lines.append(f"{indent}[Sticker]")
             lines.append(f"{indent}name: {name}")
 
-        self._append_attachment_lines(lines, attachments, indent=indent)
+        lines.extend(format_attachment_lines(attachments, indent=indent))
 
     def _build_normalized_text(
         self,
@@ -1390,7 +1308,7 @@ class DiscordAdapter:
             text = _safe_text(m.get("normalized_text", "")).strip() or _safe_text(m.get("raw_content", "")).strip()
             if text:
                 content_lines.append(text)
-            self._append_image_hint_only(content_lines, m, is_dm=True)
+            self._append_image_hint_only(content_lines, m)
         content = "\n".join([x for x in content_lines if x]).strip()
         metadata = {
             "channel_id": channel_id,
@@ -1411,7 +1329,7 @@ class DiscordAdapter:
         )
         self._agent.enqueue(inbound)
         if buf.latest_seq is not None:
-            self._history.mark_reviewed(channel_id, seq=buf.latest_seq, immediate=True)
+            self._history.mark_reviewed(channel_id, seq=buf.latest_seq)
 
     def _flush_mention_review(self, channel_id: str) -> None:
         self._timers.pop(f"mention:{channel_id}", None)
@@ -1425,10 +1343,10 @@ class DiscordAdapter:
             # holding it for a later unmute.
             last_seq = int(self._history.get_cursor(channel_id).get("next_event_seq", 1)) - 1
             self._history.mark_reviewed(
-                channel_id, seq=last_seq, immediate=True, record_review_time=False,
+                channel_id, seq=last_seq, record_review_time=False,
             )
             return
-        self._enqueue_review_from_history(channel_id, source="guild_mention_review", immediate=True)
+        self._enqueue_review_from_history(channel_id, source="guild_mention_review")
 
     async def _periodic_review_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -1465,9 +1383,9 @@ class DiscordAdapter:
             last_review_at = _parse_iso(cursor.get("last_review_at"))
             if last_review_at is not None and (now - last_review_at).total_seconds() < interval_i:
                 continue
-            self._enqueue_review_from_history(channel_id, source="guild_review", immediate=False)
+            self._enqueue_review_from_history(channel_id, source="guild_review")
 
-    def _enqueue_review_from_history(self, channel_id: str, *, source: str, immediate: bool) -> None:
+    def _enqueue_review_from_history(self, channel_id: str, *, source: str) -> None:
         if self._agent is None:
             return
         cursor = self._history.get_cursor(channel_id)
@@ -1480,7 +1398,7 @@ class DiscordAdapter:
             last_seq = int(cursor.get("next_event_seq", 1)) - 1
             if last_seq > after_seq:
                 self._history.mark_reviewed(
-                    channel_id, seq=last_seq, immediate=immediate, record_review_time=False,
+                    channel_id, seq=last_seq, record_review_time=False,
                 )
             return
         # Our own sends are stored as context, but a batch of nothing else has
@@ -1491,14 +1409,14 @@ class DiscordAdapter:
         ):
             max_seq = max(int(e.get("seq", 0)) for e in events)
             self._history.mark_reviewed(
-                channel_id, seq=max_seq, immediate=immediate, record_review_time=False,
+                channel_id, seq=max_seq, record_review_time=False,
             )
             return
         folded = self._history.fold_latest_messages(events)
         if not folded:
             # Mark reviewed anyway so invalid/corrupt-only tails don't loop forever.
             max_seq = max(int(e.get("seq", 0)) for e in events)
-            self._history.mark_reviewed(channel_id, seq=max_seq, immediate=immediate)
+            self._history.mark_reviewed(channel_id, seq=max_seq)
             return
 
         entry = self._history.get_channel_entry(channel_id) or {}
@@ -1550,35 +1468,23 @@ class DiscordAdapter:
             timestamp=_parse_iso(str(latest.get("timestamp") or "")) or tz_now(),
         )
         self._agent.enqueue(inbound)
-        self._history.mark_reviewed(channel_id, seq=max_seq, immediate=immediate)
+        self._history.mark_reviewed(channel_id, seq=max_seq)
 
-    def _append_image_hint_only(self, lines: list[str], snapshot: dict[str, Any], *, is_dm: bool) -> None:
+    def _append_image_hint_only(self, lines: list[str], snapshot: dict[str, Any]) -> None:
+        # The needs_* flags were set at ingest under the auto_read_* config.
         atts = snapshot.get("attachments") or []
-        if not atts:
-            return
-        if self._config.auto_read_images and (
-            (is_dm and self._config.auto_read_images_in_dm)
-            or (not is_dm and self._config.auto_read_images_in_guild)
-        ):
-            if any(att.get("needs_summary") and att.get("local_path") for att in atts):
-                lines.append(
-                    "[Discord image hint] Images are likely important. "
-                    "Use read_image_by_subagent/read_image on local paths before replying if relevant."
-                )
-        if self._config.auto_read_audio and (
-            (is_dm and self._config.auto_read_audio_in_dm)
-            or (not is_dm and self._config.auto_read_audio_in_guild)
-        ):
-            if any(att.get("needs_audio_summary") and att.get("local_path") for att in atts):
-                lines.append(
-                    "[Discord audio hint] A voice message is part of this conversation. "
-                    "Use read_audio_by_subagent on the local path before replying."
-                )
+        if any(att.get("needs_summary") and att.get("local_path") for att in atts):
+            lines.append(
+                "[Discord image hint] Images are likely important. "
+                "Use read_image_by_subagent/read_image on local paths before replying if relevant."
+            )
+        if any(att.get("needs_audio_summary") and att.get("local_path") for att in atts):
+            lines.append(
+                "[Discord audio hint] A voice message is part of this conversation. "
+                "Use read_audio_by_subagent on the local path before replying."
+            )
 
     # -- Presence ----------------------------------------------------
-
-    def _mark_presence_active(self) -> None:
-        self._presence_last_active_monotonic = time.monotonic()
 
     async def _presence_loop(self) -> None:
         try:
@@ -1591,45 +1497,18 @@ class DiscordAdapter:
             logger.debug("Discord presence loop failed", exc_info=True)
 
     async def _refresh_presence_once(self) -> None:
-        if not self._client_ready.is_set():
-            return
-        mode = self._config.presence_mode
-        if mode == "off":
-            return
-
-        desired = "online"
-        # In auto mode we only bump to online. We intentionally do not force
-        # idle/offline transitions to avoid extra presence churn and conflicts
-        # with other Discord sessions. Discord can decide idle state itself.
-
-        if desired == self._presence_last_status:
-            return
-        await self._apply_presence_status(desired)
-
-    async def _apply_presence_status(self, status_name: str) -> None:
+        # Only bump to online. Forcing idle/offline would add presence churn
+        # and conflict with other Discord sessions; Discord decides idle itself.
         client = self._client
-        if client is None:
+        if not self._client_ready.is_set() or client is None or self._presence_last_status == "online":
             return
-        change_presence = getattr(client, "change_presence", None)
-        if not callable(change_presence):
-            return
-        status_obj = None
+        import discord  # type: ignore
+
         try:
-            import discord  # type: ignore
+            await client.change_presence(status=discord.Status.online)
+            self._presence_last_status = "online"
         except Exception:
-            discord = None  # type: ignore[assignment]
-        if discord is not None:
-            status_enum = getattr(discord, "Status", None)
-            if status_enum is not None:
-                status_obj = getattr(status_enum, status_name, None)
-        try:
-            if status_obj is None:
-                await change_presence()
-            else:
-                await change_presence(status=status_obj)
-            self._presence_last_status = status_name
-        except Exception:
-            logger.debug("Discord change_presence(%s) failed", status_name, exc_info=True)
+            logger.debug("Discord change_presence(online) failed", exc_info=True)
 
     # -- Startup catchup -----------------------------------------------
 
@@ -1677,15 +1556,6 @@ class DiscordAdapter:
                 continue
             cursor = self._history.get_cursor(channel_id)
             last_reviewed = int(cursor.get("last_reviewed_seq", 0))
-            if last_reviewed <= 0:
-                # First deploy with review tracking -- set baseline seq so we
-                # do not replay the entire DM history.
-                next_seq = int(cursor.get("next_event_seq", 1))
-                if next_seq > 1:
-                    self._history.mark_reviewed(
-                        channel_id, seq=next_seq - 1, immediate=True,
-                    )
-                continue
             events = self._history.get_events_after_seq(channel_id, last_reviewed)
             own_id = self._self_user_id
             if own_id:
@@ -1700,7 +1570,7 @@ class DiscordAdapter:
                 channel_id, len(events),
             )
             self._enqueue_review_from_history(
-                channel_id, source="dm_startup_catchup", immediate=True,
+                channel_id, source="dm_startup_catchup",
             )
 
     def _catchup_unreviewed_mentions(self) -> None:
@@ -1727,7 +1597,7 @@ class DiscordAdapter:
             ):
                 logger.info("Mention startup catchup: ch=%s", channel_id)
                 self._enqueue_review_from_history(
-                    channel_id, source="guild_mention_review", immediate=True,
+                    channel_id, source="guild_mention_review",
                 )
 
     async def _backfill_missed_messages(self) -> None:
@@ -1769,17 +1639,8 @@ class DiscordAdapter:
                     "Discord backfill: ch=%s, %d missed messages",
                     channel_id, len(messages),
                 )
-                # Older versions could leave the cursor behind messages that
-                # are already stored; never store the same message twice.
-                stored_ids = {
-                    str(e.get("message_id"))
-                    for e in self._history.read_events(channel_id)
-                    if e.get("event_type") == "message_create"
-                }
                 for msg in messages:
                     msg_id = str(getattr(msg, "id", ""))
-                    if msg_id in stored_ids:
-                        continue
                     # Skip if gateway already delivered this message
                     cur = self._history.get_cursor(channel_id)
                     cur_last = cur.get("last_seen_message_id")
@@ -1795,31 +1656,3 @@ class DiscordAdapter:
                     "Discord backfill failed: ch=%s", channel_id,
                     exc_info=True,
                 )
-
-    # -- Send-phase typing ---------------------------------------------
-
-    async def _stop_thinking_typing(self) -> None:
-        """Cancel any lingering typing task (safety net for send-phase)."""
-        if self._typing_task is None:
-            return
-        task = self._typing_task
-        self._typing_task = None
-        task.cancel()
-        try:
-            await task
-        except BaseException:
-            pass
-
-    async def _send_typing_once(self, channel: Any) -> None:
-        trigger = getattr(channel, "trigger_typing", None)
-        if callable(trigger):
-            await trigger()
-            return
-        typing_cm = getattr(channel, "typing", None)
-        if callable(typing_cm):
-            cm = typing_cm()
-            aenter = getattr(cm, "__aenter__", None)
-            aexit = getattr(cm, "__aexit__", None)
-            if callable(aenter) and callable(aexit):
-                await aenter()
-                await aexit(None, None, None)

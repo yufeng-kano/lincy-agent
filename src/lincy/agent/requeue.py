@@ -18,7 +18,6 @@ TurnFailureCategory = Literal[
     "context-length", "other",
 ]
 TURN_FAILURE_REQUEUE_COUNT_KEY = "turn_failure_requeue_count"
-TURN_FAILURE_FIRST_FAILED_AT_KEY = "turn_failure_first_failed_at"
 PROACTIVE_YIELD_REEVALUATE_DELAY = timedelta(minutes=2)
 
 
@@ -55,13 +54,11 @@ class RequeuePolicy:
         self._core = core
 
     def failed_inbound_retry_config(self) -> tuple[int, int, bool]:
-        app_cfg = getattr(self._core.config, "app", None)
-        if app_cfg is None:
-            return 0, 0, False
+        app_cfg = self._core.config.app
         return (
-            coerce_non_negative_int(getattr(app_cfg, "turn_failure_requeue_limit", 0), 0),
-            coerce_non_negative_int(getattr(app_cfg, "turn_failure_requeue_delay_seconds", 0), 0),
-            bool(getattr(app_cfg, "requeue_non_retryable_turn_failures", False)),
+            app_cfg.turn_failure_requeue_limit,
+            app_cfg.turn_failure_requeue_delay_seconds,
+            app_cfg.requeue_non_retryable_turn_failures,
         )
 
     def requeue_failed_inbound(self, msg: InboundMessage, receipt) -> bool:
@@ -78,7 +75,6 @@ class RequeuePolicy:
             metadata=dict(msg.metadata), timestamp=msg.timestamp, not_before=retry_at,
         )
         retry.metadata[TURN_FAILURE_REQUEUE_COUNT_KEY] = retries + 1
-        retry.metadata.setdefault(TURN_FAILURE_FIRST_FAILED_AT_KEY, tz_now().isoformat())
         if receipt is None:
             queue.put(retry)
         else:

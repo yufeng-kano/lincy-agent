@@ -61,7 +61,14 @@ def _make_core(tmp_path, *, turn_context=None):
     core.conversation = conv
     core.turn_context = tc
     core.builder = MagicMock()
-    core.config = MagicMock(app=SimpleNamespace(timezone="UTC+8"))
+    core.config = MagicMock(
+        app=SimpleNamespace(
+            timezone="UTC+8",
+            turn_failure_requeue_limit=0,
+            turn_failure_requeue_delay_seconds=0,
+            requeue_non_retryable_turn_failures=False,
+        )
+    )
     core.adapters = {}
     core.run_turn = MagicMock(return_value="completed")
     return core, q, conv, tc

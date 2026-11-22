@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 class ChannelAdapter(Protocol):
     """Protocol that all channel adapters must satisfy.
 
-    Adapters bridge external message sources (CLI, LINE, scheduler, etc.)
+    Adapters bridge external message sources (console, Discord, Gmail, scheduler)
     with the AgentCore queue.
 
     Turn lifecycle (called on **all** registered adapters, not just the

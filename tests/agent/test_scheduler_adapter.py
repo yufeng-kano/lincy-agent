@@ -74,20 +74,6 @@ class TestRandomDelay:
 
 
 class TestMakeHeartbeatMessage:
-    def test_startup_content(self):
-        msg = make_heartbeat_message(is_startup=True)
-        assert "[STARTUP]" in msg.content
-        assert msg.channel == "system"
-        assert msg.priority == 5
-        assert msg.sender == "system"
-        assert msg.not_before is None
-
-    def test_startup_metadata(self):
-        msg = make_heartbeat_message(is_startup=True, interval_spec="3h-6h")
-        assert msg.metadata["system"] is True
-        assert msg.metadata["recurring"] is True
-        assert msg.metadata["recur_spec"] == "3h-6h"
-
     def test_regular_heartbeat_content(self):
         from datetime import datetime, timezone
 
@@ -141,7 +127,7 @@ class TestSchedulerAdapterStart:
                 (Path("/fake/pending/0005_00000001.json"), old_hb),
             ]
         )
-        adapter = SchedulerAdapter(interval="2h-5h", enqueue_startup=True)
+        adapter = SchedulerAdapter(interval="2h-5h")
         adapter.start(agent)
 
         agent._queue.remove_pending.assert_called_once_with(
@@ -161,22 +147,10 @@ class TestSchedulerAdapterStart:
                 (Path("/fake/pending/0000_00000001.json"), non_system),
             ]
         )
-        adapter = SchedulerAdapter(interval="2h-5h", enqueue_startup=True)
+        adapter = SchedulerAdapter(interval="2h-5h")
         adapter.start(agent)
 
         agent._queue.remove_pending.assert_not_called()
-
-    def test_enqueues_startup_heartbeat(self):
-        agent = self._make_agent()
-        adapter = SchedulerAdapter(interval="3h-6h", enqueue_startup=True)
-        adapter.start(agent)
-
-        agent.enqueue.assert_called_once()
-        enqueued = agent.enqueue.call_args[0][0]
-        assert isinstance(enqueued, InboundMessage)
-        assert "[STARTUP]" in enqueued.content
-        assert enqueued.metadata["recur_spec"] == "3h-6h"
-        assert enqueued.not_before is None
 
     def test_no_queue_no_crash(self):
         agent = MagicMock()
@@ -194,17 +168,14 @@ class TestSchedulerAdapterStart:
         enqueued = agent.enqueue.call_args[0][0]
         assert isinstance(enqueued, InboundMessage)
         assert "[HEARTBEAT]" in enqueued.content
-        assert "[STARTUP]" not in enqueued.content
         assert enqueued.not_before is not None
         assert enqueued.metadata["system"] is True
         assert enqueued.metadata["recurring"] is True
 
-    def test_upgrade_notice_enqueued_even_when_startup_disabled(self):
+    def test_upgrade_notice_enqueued_before_heartbeat(self):
         agent = self._make_agent()
         adapter = SchedulerAdapter(
             interval="2h-5h",
-            enqueue_startup=False,
-            enqueue_upgrade_notice=True,
             upgrade_message="[STARTUP after upgrade]\nversion: 0.63.8 -> 0.63.9",
         )
         with patch("lincy.agent.adapters.scheduler.random_delay", return_value=timedelta(minutes=10)):
@@ -222,57 +193,6 @@ class TestSchedulerAdapterStart:
         assert isinstance(heartbeat_msg, InboundMessage)
         assert "[HEARTBEAT]" in heartbeat_msg.content
         assert heartbeat_msg.metadata["recurring"] is True
-
-    def test_upgrade_notice_can_be_disabled(self):
-        agent = self._make_agent()
-        adapter = SchedulerAdapter(
-            interval="2h-5h",
-            enqueue_startup=False,
-            enqueue_upgrade_notice=False,
-            upgrade_message="[STARTUP after upgrade]\nversion: 0.63.8 -> 0.63.9",
-        )
-        with patch("lincy.agent.adapters.scheduler.random_delay", return_value=timedelta(minutes=10)):
-            adapter.start(agent)
-
-        agent.enqueue.assert_called_once()
-        heartbeat_msg = agent.enqueue.call_args.args[0]
-        assert isinstance(heartbeat_msg, InboundMessage)
-        assert "[HEARTBEAT]" in heartbeat_msg.content
-        assert "upgrade_notice" not in heartbeat_msg.metadata
-
-    def test_upgrade_message_replaces_startup_content_when_startup_enabled(self):
-        agent = self._make_agent()
-        adapter = SchedulerAdapter(
-            interval="3h-6h",
-            enqueue_startup=True,
-            enqueue_upgrade_notice=True,
-            upgrade_message="[STARTUP after upgrade]\nversion: 0.63.8 -> 0.63.9",
-        )
-        adapter.start(agent)
-
-        agent.enqueue.assert_called_once()
-        enqueued = agent.enqueue.call_args.args[0]
-        assert isinstance(enqueued, InboundMessage)
-        assert "[STARTUP after upgrade]" in enqueued.content
-        assert enqueued.metadata["recurring"] is True
-        assert "upgrade_notice" not in enqueued.metadata
-
-    def test_startup_ignores_upgrade_message_when_upgrade_notice_disabled(self):
-        agent = self._make_agent()
-        adapter = SchedulerAdapter(
-            interval="3h-6h",
-            enqueue_startup=True,
-            enqueue_upgrade_notice=False,
-            upgrade_message="[STARTUP after upgrade]\nversion: 0.63.8 -> 0.63.9",
-        )
-        adapter.start(agent)
-
-        agent.enqueue.assert_called_once()
-        enqueued = agent.enqueue.call_args.args[0]
-        assert isinstance(enqueued, InboundMessage)
-        assert "[STARTUP]" in enqueued.content
-        assert "[STARTUP after upgrade]" not in enqueued.content
-        assert enqueued.metadata["recurring"] is True
 
 
 # ------------------------------------------------------------------
@@ -297,7 +217,7 @@ class TestHeartbeatPreservation:
                 (Path("/fake/pending/0005_00000001.json"), hb),
             ]
         )
-        adapter = SchedulerAdapter(interval="40m-55m", enqueue_startup=False)
+        adapter = SchedulerAdapter(interval="40m-55m")
         adapter.start(agent)
 
         agent._queue.remove_pending.assert_not_called()
@@ -315,8 +235,6 @@ class TestHeartbeatPreservation:
         )
         adapter = SchedulerAdapter(
             interval="40m-55m",
-            enqueue_startup=False,
-            enqueue_upgrade_notice=True,
             upgrade_message="[STARTUP after upgrade]\nv1 -> v2",
         )
         adapter.start(agent)
@@ -337,7 +255,7 @@ class TestHeartbeatPreservation:
                 (Path("/fake/pending/0005_00000001.json"), hb),
             ]
         )
-        adapter = SchedulerAdapter(interval="40m-55m", enqueue_startup=False)
+        adapter = SchedulerAdapter(interval="40m-55m")
         with patch("lincy.agent.adapters.scheduler.random_delay", return_value=timedelta(minutes=10)):
             adapter.start(agent)
 
@@ -353,7 +271,7 @@ class TestHeartbeatPreservation:
                 (Path("/fake/pending/0005_00000001.json"), hb),
             ]
         )
-        adapter = SchedulerAdapter(interval="40m-55m", enqueue_startup=False)
+        adapter = SchedulerAdapter(interval="40m-55m")
         with patch("lincy.agent.adapters.scheduler.random_delay", return_value=timedelta(minutes=10)):
             adapter.start(agent)
 
@@ -372,7 +290,7 @@ class TestHeartbeatPreservation:
             ]
         )
         # Config now uses a different interval
-        adapter = SchedulerAdapter(interval="40m-55m", enqueue_startup=False)
+        adapter = SchedulerAdapter(interval="40m-55m")
         with patch("lincy.agent.adapters.scheduler.random_delay", return_value=timedelta(minutes=10)):
             adapter.start(agent)
 
@@ -381,25 +299,6 @@ class TestHeartbeatPreservation:
         enqueued = agent.enqueue.call_args[0][0]
         assert enqueued.metadata["recur_spec"] == "40m-55m"
 
-    def test_enqueue_startup_always_clears(self):
-        """enqueue_startup=True always clears, even with future heartbeat."""
-        from datetime import datetime, timezone
-
-        future = datetime(2099, 1, 1, tzinfo=timezone.utc)
-        hb = make_heartbeat_message(not_before=future, interval_spec="40m-55m")
-        agent = self._make_agent(
-            pending_items=[
-                (Path("/fake/pending/0005_00000001.json"), hb),
-            ]
-        )
-        adapter = SchedulerAdapter(interval="40m-55m", enqueue_startup=True)
-        adapter.start(agent)
-
-        agent._queue.remove_pending.assert_called_once()
-        agent.enqueue.assert_called_once()
-        enqueued = agent.enqueue.call_args[0][0]
-        assert "[STARTUP]" in enqueued.content
-
 
 # ------------------------------------------------------------------
 # Protocol methods
@@ -407,12 +306,6 @@ class TestHeartbeatPreservation:
 
 
 class TestSchedulerAdapterProtocol:
-    def test_channel_name(self):
-        assert SchedulerAdapter().channel_name == "system"
-
-    def test_priority(self):
-        assert SchedulerAdapter().priority == 5
-
     def test_send_is_noop(self):
         adapter = SchedulerAdapter()
         adapter.send(MagicMock())  # No-op, no error
