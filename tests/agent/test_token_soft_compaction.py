@@ -42,7 +42,6 @@ def _make_core(tmp_path, *, provider: str, preserve_turns: int = 2, soft_limit: 
     core.builder = ContextBuilder(system_prompt="sys", preserve_turns=preserve_turns)
     core.registry = MagicMock()
     core.registry.get_definitions.return_value = []
-    core.ui_sink = MagicMock()
     core.console = MagicMock()
     core.console.debug = False
     core.workspace = MagicMock()

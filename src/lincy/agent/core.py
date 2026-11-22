@@ -229,7 +229,6 @@ class AgentCore:
         self.registry: ToolRegistry | FilteredToolRegistry = (
             FilteredToolRegistry(registry, excluded_tools) if excluded_tools else registry
         )
-        self.ui_sink = ui_sink
         self.console: AgentUiPort = UiEventConsole(
             ui_sink,
             debug=ui_debug,
