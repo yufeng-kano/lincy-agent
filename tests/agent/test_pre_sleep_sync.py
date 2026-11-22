@@ -299,7 +299,7 @@ class TestStartupCleanup:
 
         agent = MagicMock()
         agent._queue = q
-        adapter = SchedulerAdapter(interval="51m-54m", enqueue_startup=True)
+        adapter = SchedulerAdapter(interval="51m-54m")
         adapter.start(agent)
 
         # Pre-sleep sync should be cleared (system: True)

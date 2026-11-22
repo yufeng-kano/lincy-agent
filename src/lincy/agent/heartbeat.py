@@ -15,11 +15,6 @@ from .schema import InboundMessage
 logger = logging.getLogger(__name__)
 
 _INTERVAL_RE = re.compile(r"^(\d+)([hm])-(\d+)([hm])$")
-STARTUP_CONTENT = (
-    "[STARTUP]\n"
-    "You just woke up. Check your memory for anything important.\n"
-    "Greet the user if appropriate, or stay silent."
-)
 _HEARTBEAT_TEMPLATE = (
     "[HEARTBEAT]\n"
     "Time: {time}\n\n"
@@ -62,14 +57,10 @@ def make_heartbeat_message(
     *,
     not_before: datetime | None = None,
     interval_spec: str = "2h-5h",
-    is_startup: bool = False,
 ) -> InboundMessage:
     """Create one recurring heartbeat inbound message."""
-    if is_startup:
-        content = STARTUP_CONTENT
-    else:
-        heartbeat_time = tz_localise(not_before) if not_before else tz_now()
-        content = _HEARTBEAT_TEMPLATE.format(time=heartbeat_time.strftime("%Y-%m-%d %H:%M"))
+    heartbeat_time = tz_localise(not_before) if not_before else tz_now()
+    content = _HEARTBEAT_TEMPLATE.format(time=heartbeat_time.strftime("%Y-%m-%d %H:%M"))
     return InboundMessage(
         channel="system",
         content=content,

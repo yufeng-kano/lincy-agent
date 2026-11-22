@@ -11,7 +11,7 @@ from ..timezone_utils import now as tz_now
 class InboundMessage:
     """A message entering the agent queue from any channel."""
 
-    channel: str  # "cli", "line", "system"
+    channel: str  # "cli", "discord", "gmail", "system"
     content: str
     priority: int  # 0 = highest
     sender: str
@@ -28,16 +28,6 @@ class OutboundMessage:
     content: str
     metadata: dict[str, Any] = field(default_factory=dict)
     attachments: list[str] = field(default_factory=list)  # absolute file paths
-
-
-@dataclass
-class PendingOutbound:
-    """An outbound message awaiting retry (for unreliable channels like LINE)."""
-
-    message: OutboundMessage
-    retry_count: int = 0
-    max_retries: int = 3
-    next_retry: datetime | None = None
 
 
 @dataclass

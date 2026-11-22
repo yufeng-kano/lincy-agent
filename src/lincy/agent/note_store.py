@@ -223,12 +223,8 @@ class NoteStore:
         save_json(self._path, data)
 
 
-def _format_source_tag(note: Note) -> str | None:
-    return format_source_tag(note.source_app, note.source_label)
-
-
 def _format_source_detail(note: Note) -> str | None:
-    tag = _format_source_tag(note)
+    tag = format_source_tag(note.source_app, note.source_label)
     if tag is None:
         return None
     if note.source_id:

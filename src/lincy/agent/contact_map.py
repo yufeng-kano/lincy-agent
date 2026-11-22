@@ -10,7 +10,7 @@ from pathlib import Path
 from ..json_store import load_json, save_json
 
 
-# {"gmail": {"email@addr": "name"}, "line": {"display": "name"}}
+# {"gmail": {"email@addr": "name"}, "discord": {"user_id": "name"}}
 ContactMapData = dict[str, dict[str, str]]
 
 
