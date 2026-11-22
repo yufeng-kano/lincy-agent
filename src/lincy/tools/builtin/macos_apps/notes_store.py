@@ -181,7 +181,7 @@ class NoteStore:
     def __enter__(self) -> NoteStore:
         return self
 
-    def __exit__(self, *exc_info: object) -> None:
+    def __exit__(self, *_: object) -> None:
         self.close()
 
     def _object_id(self, entity: str, pk: int) -> str:

@@ -186,6 +186,7 @@ REMINDERS_TOOL_DEFINITION = ToolDefinition(
     required=["action"],
 )
 
+_REMINDER_URL_PREFIX = "x-apple-reminder://"
 _CLEARABLE_FIELDS = ("early_reminder", "recurrence", "location", "url", "tags")
 _RECURRENCE_FREQUENCIES = {
     "daily": EventKit.EKRecurrenceFrequencyDaily,
@@ -290,7 +291,8 @@ def _find_list(
 
 
 def _find_reminder(store: Any, reminder_id: str) -> Any:
-    item = store.calendarItemWithIdentifier_(reminder_id)
+    # The brain prompt tells the model the JXA form of the id is accepted too.
+    item = store.calendarItemWithIdentifier_(reminder_id.removeprefix(_REMINDER_URL_PREFIX))
     return item if isinstance(item, EventKit.EKReminder) else None
 
 
