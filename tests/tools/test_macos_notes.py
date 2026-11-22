@@ -162,6 +162,7 @@ def _bridge(tmp_path: Path, **kwargs) -> MacOSAppBridge:
         timeout_seconds=5,
         max_search_results=10,
         photos_export_dir="tmp/photos-exports",
+        mail_export_dir="tmp/mail-attachments",
         **kwargs,
     )
 
@@ -196,7 +197,7 @@ def test_note_plain_text_reads_document_note_text_field():
     assert note_plain_text(_note_data("Title\nbody ￼ text")) == "Title\nbody ￼ text"
 
 
-def test_core_data_to_iso_truncates_to_whole_seconds_like_jxa():
+def test_core_data_to_iso_truncates_to_whole_seconds():
     assert core_data_to_iso(_ts("2026-04-11T12:00:00.750+00:00")) == "2026-04-11T12:00:00.000Z"
 
 

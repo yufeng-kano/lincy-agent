@@ -18,13 +18,7 @@ import Photos
 
 from ....llm.schema import ToolDefinition, ToolParameter
 from .photos_db import asset_text_metadata, match_query_uuids, open_library_database
-from .runtime import (
-    _datetime_in_app_tz,
-    _datetime_to_app_iso,
-    _error,
-    _json_output,
-    _parse_local_datetime,
-)
+from .runtime import _datetime_to_app_iso, _error, _json_output, _parse_local_datetime, _unique_path
 
 PHOTOS_TOOL_DEFINITION = ToolDefinition(
     name="photos_tool",
@@ -397,9 +391,9 @@ class MacOSAppBridge:
                     "provide album_path, folder_path, query, start/end, or favorite"
                 ),
             }
-        limit = max(1, min(limit or self._max_search_results, self._max_search_results))
-        start_at = _datetime_in_app_tz(_parse_local_datetime(start, field_name="start")) if start else None
-        end_at = _datetime_in_app_tz(_parse_local_datetime(end, field_name="end")) if end else None
+        limit = self._search_limit(limit)
+        start_at = _parse_local_datetime(start, field_name="start") if start else None
+        end_at = _parse_local_datetime(end, field_name="end") if end else None
 
         album = None
         ids: set[str] | None = None
@@ -507,12 +501,7 @@ class MacOSAppBridge:
                 continue
             # Live Photos and RAW+JPEG pairs export one file per resource.
             for resource in chosen:
-                name = _export_filename(resources, resource)
-                target = export_dir / name
-                suffix_index = 1
-                while target.exists():
-                    target = export_dir / f"{Path(name).stem} ({suffix_index}){Path(name).suffix}"
-                    suffix_index += 1
+                target = _unique_path(export_dir, _export_filename(resources, resource))
 
                 # The completion handler runs on a PhotoKit queue, so a plain
                 # Event works without a run loop on the calling thread. It binds

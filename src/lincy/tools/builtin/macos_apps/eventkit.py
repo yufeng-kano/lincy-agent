@@ -124,6 +124,11 @@ def open_store(entity_type: int) -> Iterator[Any]:
             _depths[entity_type] -= 1
 
 
+def calendar_path(calendar: Any) -> str:
+    """The 'source/title' path that tells same-named calendars or reminder lists apart."""
+    return f"{calendar.source().title()}/{calendar.title()}"
+
+
 def save_error(error: Any) -> dict[str, Any]:
     """Convert an NSError from an EventKit save/remove into a tool error payload."""
     return {"ok": False, "error": str(error.localizedDescription())}
@@ -150,8 +155,8 @@ def _gregorian(time_zone: Any) -> Any:
 def datetime_to_components(value: datetime) -> Any:
     """Build due date components in the system timezone.
 
-    Reminders.app stores JXA-written due dates this way (system zone attached),
-    so EventKit writes stay indistinguishable from what the user's app creates.
+    Reminders.app stores its own due dates this way (system zone attached), so
+    EventKit writes stay indistinguishable from what the user's app creates.
     """
     time_zone = NSTimeZone.localTimeZone()
     components = _gregorian(time_zone).components_fromDate_(_DUE_UNITS, to_nsdate(value))
@@ -176,8 +181,7 @@ def is_date_only(components: Any) -> bool:
 def components_to_iso(components: Any) -> str | None:
     """Render due date components as app-local ISO text.
 
-    Date-only (floating) components resolve to local midnight, matching what
-    Reminders.app reported through JXA.
+    Date-only (floating) components resolve to local midnight.
     """
     if components is None:
         return None

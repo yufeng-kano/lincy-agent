@@ -92,11 +92,7 @@ def notes_permission_problems() -> list[str]:
 
 
 def core_data_to_iso(value: float) -> str:
-    """Render a Core Data timestamp exactly like JXA Date.toISOString() does.
-
-    Notes scripting truncates to whole seconds; matching it keeps
-    modified_at stable across cache entries written by the old JXA path.
-    """
+    """Render a Core Data timestamp as UTC ISO text truncated to whole seconds."""
     moment = _CORE_DATA_EPOCH + timedelta(seconds=math.floor(value))
     return moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
@@ -185,7 +181,7 @@ class NoteStore:
     def __enter__(self) -> NoteStore:
         return self
 
-    def __exit__(self, *exc_info: object) -> None:
+    def __exit__(self, *_: object) -> None:
         self.close()
 
     def _object_id(self, entity: str, pk: int) -> str:

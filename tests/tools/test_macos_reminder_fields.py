@@ -32,6 +32,7 @@ def _bridge(tmp_path: Path) -> MacOSAppBridge:
         timeout_seconds=5,
         max_search_results=10,
         photos_export_dir="tmp/photos-exports",
+        mail_export_dir="tmp/mail-attachments",
     )
 
 
@@ -249,7 +250,7 @@ def test_reminders_tool_treats_any_iso_date_without_time_as_all_day():
     assert bridge.reminders_create.call_args.kwargs["due"] == date(2026, 11, 22)
 
     tool(action="create", title="t", due="2026-11-22T09:30")
-    assert bridge.reminders_create.call_args.kwargs["due"] == datetime(2026, 11, 22, 9, 30)
+    assert bridge.reminders_create.call_args.kwargs["due"] == datetime.fromisoformat("2026-11-22T09:30+08:00")
 
     with pytest.raises(ValueError, match="invalid due: '2026/11/22'"):
         tool(action="create", title="t", due="2026/11/22")

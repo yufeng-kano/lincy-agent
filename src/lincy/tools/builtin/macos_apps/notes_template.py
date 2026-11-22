@@ -12,16 +12,31 @@ from typing import Any
 
 from ...security import resolve_allowed_path
 from ..image import IMAGE_MIME_TYPES, html_to_markdown
-from .runtime import (
-    _HREF_RE,
-    _INLINE_URL_RE,
-    _MARKDOWN_IMAGE_RE,
-    _NOTE_HEADING_BLOCK_RE,
-    _ORDERED_LIST_RE,
-    _TABLE_SEPARATOR_RE,
-    _TEMPLATE_VAR_RE,
-    _URL_TEXT_RE,
+
+_HREF_RE = re.compile(
+    r"""href=(?P<quote>["'])(?P<href>https?://.+?)(?P=quote)""",
+    flags=re.IGNORECASE | re.DOTALL,
 )
+_URL_TEXT_RE = re.compile(r"https?://[^\s<>\"]+")
+_TEMPLATE_VAR_RE = re.compile(r"\{(?P<name>[A-Za-z0-9_]+)\}")
+_MARKDOWN_IMAGE_RE = re.compile(r"!\[(?P<alt>[^\]]*)\]\((?P<ref>[A-Za-z0-9_]+)\)")
+_TABLE_SEPARATOR_RE = re.compile(r"^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$")
+_ORDERED_LIST_RE = re.compile(r"^\s*\d+\.\s+(?P<body>.+)$")
+_INLINE_URL_RE = re.compile(r"(?P<url>https?://[^\s<>\"]+)")
+_NOTE_HEADING_BLOCK_RE = re.compile(
+    r"""
+    <div>\s*
+    (?:
+      <h(?P<h_level>[1-3])(?P<h_attrs>[^>]*)>(?P<h_body>.*?)</h(?P=h_level)>
+      |
+      <(?:b|strong)>\s*<span(?P<span_attrs>[^>]*)>(?P<span_body>.*?)</span>\s*</(?:b|strong)>
+    )
+    \s*(?:<br\s*/?>)?\s*
+    </div>
+    """,
+    flags=re.IGNORECASE | re.DOTALL | re.VERBOSE,
+)
+
 
 def _build_note_html(title: str | None, body: str) -> str:
     """Build a simple HTML payload accepted by Notes."""

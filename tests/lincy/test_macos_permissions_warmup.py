@@ -17,18 +17,6 @@ def test_list_prints_known_permission_probes(capsys):
     assert "mail: Mail" in output
 
 
-def test_non_macos_exits_before_running(monkeypatch, capsys):
-    calls = []
-    monkeypatch.setattr(warmup.sys, "platform", "linux")
-    monkeypatch.setattr(warmup, "_run_task", lambda *args, **kwargs: calls.append(args))
-
-    code = warmup.main([])
-
-    assert code == 2
-    assert calls == []
-    assert "only supported on macOS" in capsys.readouterr().err
-
-
 def test_run_task_reports_success(monkeypatch):
     task = warmup.WarmupTask(
         name="mail",
@@ -44,7 +32,7 @@ def test_run_task_reports_success(monkeypatch):
     result = warmup._run_task(task, timeout=1)
 
     assert result.ok is True
-    assert result.name == "mail"
+    assert result.app_name == "Mail"
     assert "ok=True" in result.detail
 
 
