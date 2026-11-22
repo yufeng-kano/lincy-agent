@@ -99,7 +99,10 @@ def main() -> None:
             results.append((label, f"CHAT FAIL: {e}"))
             continue
 
-        # Live test: structured output
+        # Live test: structured output (only adapters that expose it)
+        if not config.supports_response_schema():
+            results.append((label, "PASS (chat only)"))
+            continue
         schema = {
             "type": "object",
             "properties": {
