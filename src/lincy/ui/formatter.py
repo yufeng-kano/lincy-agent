@@ -1,7 +1,11 @@
 import json
 
 from ..llm.schema import ToolCall
-from .formatting import indent_lines
+
+
+def _indent_lines(text: str) -> str:
+    """Indent every line, preserving an empty block as one blank line."""
+    return "\n".join(f"  {line}" for line in text.splitlines() or [""])
 
 
 def _pretty_json(value: object) -> str:
@@ -11,8 +15,6 @@ def _pretty_json(value: object) -> str:
 
 def _parse_json_text(text: str) -> object | None:
     """Parse JSON text; return None when parsing fails."""
-    if not isinstance(text, str):
-        return None
     stripped = text.strip()
     if not stripped or not stripped.startswith(("{", "[")):
         return None
@@ -20,7 +22,6 @@ def _parse_json_text(text: str) -> object | None:
         return json.loads(stripped)
     except json.JSONDecodeError:
         return None
-
 
 
 def _format_send_message_call(args: dict) -> str:
@@ -45,10 +46,10 @@ def _format_send_message_call(args: dict) -> str:
     body = args.get("body")
     if isinstance(body, str):
         lines.append("body:")
-        lines.append(indent_lines(body, "  "))
+        lines.append(_indent_lines(body))
     elif body is not None:
         lines.append("body:")
-        lines.append(indent_lines(_pretty_json(body), "  "))
+        lines.append(_indent_lines(_pretty_json(body)))
     else:
         lines.append("body: ?")
 
@@ -180,18 +181,14 @@ def format_tool_call(tool_call: ToolCall) -> str:
         tz = args.get("timezone") or "default"
         return f"Time: {tz}"
     elif name == "send_message":
-        if isinstance(args, dict):
-            return _format_send_message_call(args)
-        return str(args)
+        return _format_send_message_call(args)
     elif name == "gui_task":
         intent = args.get("intent", "?")
         app_prompt = args.get("app_prompt", "")
         prompt_info = f"app_prompt: {app_prompt}" if app_prompt else "app_prompt: (none)"
         return f"GUI Task: {intent}\n  {prompt_info}"
     else:
-        if isinstance(args, dict):
-            return _pretty_json(args)
-        return f"{name}: {args}"
+        return _pretty_json(args)
 
 
 def format_gui_tool_call(tool_call: ToolCall) -> str:
@@ -206,11 +203,6 @@ def format_gui_tool_call(tool_call: ToolCall) -> str:
     if name == "report_problem":
         return f"report_problem: {args.get('problem', '?')}"
     return f"{name}: {args}"
-
-
-def format_gui_tool_result(tool_call: ToolCall, result: str) -> str:
-    """Format a GUI manager internal tool result for display."""
-    return result
 
 
 def format_tool_result(tool_call: ToolCall, result: str) -> str:

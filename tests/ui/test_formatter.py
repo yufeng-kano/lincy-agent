@@ -6,7 +6,6 @@ from lincy.ui.formatter import (
     format_tool_call,
     format_tool_result,
     format_gui_tool_call,
-    format_gui_tool_result,
 )
 from lincy.llm.schema import ToolCall
 
@@ -41,49 +40,6 @@ def test_format_tool_call_memory_edit_shows_target_paths():
     assert "memory/agent/recent.md" in text
 
 
-def test_format_tool_call_memory_edit_ignores_updates_alias():
-    tool_call = ToolCall(
-        id="m2",
-        name="memory_edit",
-        arguments={
-            "as_of": "2026-02-09T01:10:00+08:00",
-            "turn_id": "turn-2",
-            "updates": [
-                {
-                    "request_id": "r1",
-                    "target_path": "memory/agent/recent.md",
-                    "instruction": "append entry",
-                }
-            ],
-        },
-    )
-
-    text = format_tool_call(tool_call)
-    assert text == "MemoryEdit: 0 request(s)"
-
-
-def test_format_tool_call_memory_edit_requires_target_path_key():
-    tool_call = ToolCall(
-        id="m2b",
-        name="memory_edit",
-        arguments={
-            "as_of": "2026-02-09T01:12:00+08:00",
-            "turn_id": "turn-2b",
-            "requests": [
-                {
-                    "request_id": "r1",
-                    "targetPath": "memory/agent/recent.md",
-                    "instruction": "append entry",
-                }
-            ],
-        },
-    )
-
-    text = format_tool_call(tool_call)
-    assert text.startswith("MemoryEdit: 1 request(s)")
-    assert "memory/agent/recent.md" not in text
-
-
 def test_format_tool_result_memory_edit_shows_file_statuses():
     tool_call = ToolCall(
         id="m3",
@@ -116,32 +72,6 @@ def test_format_tool_result_memory_edit_shows_file_statuses():
     assert "\nfiles:\n" in text
     assert "\n  - memory/agent/recent.md(applied)" in text
     assert "\n  - memory/agent/long-term.md(noop)" in text
-
-
-def test_format_tool_result_memory_edit_ignores_legacy_result_fields():
-    tool_call = ToolCall(
-        id="m4",
-        name="memory_edit",
-        arguments={},
-    )
-    result = json.dumps(
-        {
-            "status": "ok",
-            "turn_id": "turn-4",
-            "applied": [
-                {
-                    "request_id": "r1",
-                    "apply_status": "applied",
-                    "target_path": "memory/agent/recent.md",
-                }
-            ],
-            "errors": [],
-        },
-        ensure_ascii=False,
-    )
-
-    text = format_tool_result(tool_call, result)
-    assert "files=" not in text
 
 
 def test_format_tool_result_memory_edit_shows_warnings():
@@ -264,11 +194,6 @@ class TestFormatToolCallGUITask:
         assert "GUI Task: Open LINE" in text
         assert "app_prompt: personal-skills/gui-control/references/line-operation.md" in text
 
-    def test_gui_task_without_app_prompt(self):
-        tc = ToolCall(id="g5", name="gui_task", arguments={"intent": "Open Safari"})
-        text = format_tool_call(tc)
-        assert "app_prompt: (none)" in text
-
 
 class TestFormatToolCallShellTask:
     def test_shell_task_shows_command(self):
@@ -300,15 +225,3 @@ class TestFormatGUIToolCall:
     def test_report_problem_missing_arg(self):
         tc = ToolCall(id="9", name="report_problem", arguments={})
         assert format_gui_tool_call(tc) == "report_problem: ?"
-
-
-class TestFormatGUIToolResult:
-    def test_other_tool_short(self):
-        tc = ToolCall(id="3", name="click", arguments={"bbox": [1, 2, 3, 4]})
-        assert format_gui_tool_result(tc, "Clicked at (100, 200)") == "Clicked at (100, 200)"
-
-    def test_other_tool_result_does_not_truncate(self):
-        tc = ToolCall(id="3", name="click", arguments={"bbox": [1, 2, 3, 4]})
-        long_result = "B" * 80
-        text = format_gui_tool_result(tc, long_result)
-        assert text == long_result

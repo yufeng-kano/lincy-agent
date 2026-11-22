@@ -12,7 +12,6 @@ from typing import Iterator, Protocol
 from ..ui.claude_code_stream_json import parse_claude_code_stream_json_line
 from ..ui.formatter import (
     format_gui_tool_call,
-    format_gui_tool_result,
     format_tool_call,
     format_tool_result,
 )
@@ -207,12 +206,11 @@ class UiEventConsole:
                 summary=f"[{step}/{max_steps}{timing}] {call_text}",
             )
         )
-        result_text = format_gui_tool_result(tool_call, result)
-        if result_text:
+        if result:
             self._ui.emit(
                 ToolResultEvent(
                     name="gui_task",
-                    summary=result_text,
+                    summary=result,
                     failed=self._is_failed_tool_result(result),
                     warning=False,
                 )
