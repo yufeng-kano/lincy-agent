@@ -7,7 +7,6 @@ import logging
 import re
 import time
 from dataclasses import dataclass
-from datetime import date
 from pathlib import Path
 
 import httpx
@@ -25,14 +24,6 @@ class ModelPricing:
     pricing_source: str = "litellm"
     pricing_source_url: str | None = None
     pricing_stale: bool = False
-    stale_after: date | None = None
-
-    def is_stale(self, today: date | None = None) -> bool:
-        if self.pricing_stale:
-            return True
-        if self.stale_after is None:
-            return False
-        return (today or date.today()) > self.stale_after
 
 
 @dataclass(frozen=True)
@@ -41,47 +32,6 @@ class PricingMetadata:
     source: str
     source_url: str | None
     stale: bool
-
-
-_DEEPSEEK_PRICING_URL = "https://api-docs.deepseek.com/quick_start/pricing"
-# Verified against the DeepSeek pricing page on 2026-05-12.
-_DEEPSEEK_STALE_AFTER = date(2026, 6, 12)
-
-
-def _per_token(per_million_tokens: float) -> float:
-    return per_million_tokens / 1_000_000
-
-
-def builtin_pricing_overrides() -> dict[str, ModelPricing]:
-    """Return project-maintained pricing entries not yet reliable upstream."""
-    return {
-        "deepseek/deepseek-v4-flash": ModelPricing(
-            input_cost_per_token=_per_token(0.14),
-            output_cost_per_token=_per_token(0.28),
-            cache_read_input_token_cost=_per_token(0.0028),
-            max_input_tokens=1_000_000,
-            pricing_source="local_override",
-            pricing_source_url=_DEEPSEEK_PRICING_URL,
-            stale_after=_DEEPSEEK_STALE_AFTER,
-        ),
-        "deepseek/deepseek-v4-pro": ModelPricing(
-            input_cost_per_token=_per_token(1.74),
-            output_cost_per_token=_per_token(3.48),
-            cache_read_input_token_cost=_per_token(0.0145),
-            max_input_tokens=1_000_000,
-            pricing_source="local_override",
-            pricing_source_url=_DEEPSEEK_PRICING_URL,
-            stale_after=_DEEPSEEK_STALE_AFTER,
-        ),
-    }
-
-
-def _apply_builtin_overrides(pricing: dict[str, ModelPricing]) -> dict[str, ModelPricing]:
-    merged = dict(pricing)
-    for key, override in builtin_pricing_overrides().items():
-        if key not in merged:
-            merged[key] = override
-    return merged
 
 
 def _parse_litellm_json(
@@ -143,12 +93,10 @@ async def fetch_pricing(url: str, cache_path: Path, ttl_hours: int) -> dict[str,
             fetched_at = cached.get("_fetched_at", 0)
             if time.time() - fetched_at < ttl_hours * 3600:
                 logger.info("Pricing loaded from cache (%s)", cache_path)
-                return _apply_builtin_overrides(
-                    _parse_litellm_json(
-                        cached.get("data", {}),
-                        source="litellm_cache",
-                        source_url=url,
-                    )
+                return _parse_litellm_json(
+                    cached.get("data", {}),
+                    source="litellm_cache",
+                    source_url=url,
                 )
         except Exception:
             logger.warning("Failed to read pricing cache, will fetch fresh")
@@ -165,29 +113,21 @@ async def fetch_pricing(url: str, cache_path: Path, ttl_hours: int) -> dict[str,
         if cache_path.exists():
             with open(cache_path, encoding="utf-8") as fh:
                 cached = json.load(fh)
-            return _apply_builtin_overrides(
-                _parse_litellm_json(
-                    cached.get("data", {}),
-                    source="litellm_cache",
-                    source_url=url,
-                    stale=True,
-                )
+            return _parse_litellm_json(
+                cached.get("data", {}),
+                source="litellm_cache",
+                source_url=url,
+                stale=True,
             )
-        return _apply_builtin_overrides({})
+        return {}
 
     # Persist to cache
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     with open(cache_path, "w", encoding="utf-8") as fh:
         json.dump({"_fetched_at": time.time(), "data": raw}, fh)
     logger.info("Pricing fetched and cached to %s", cache_path)
-    return _apply_builtin_overrides(_parse_litellm_json(raw, source_url=url))
+    return _parse_litellm_json(raw, source_url=url)
 
-
-# Common model name aliases: map (provider, model) to LiteLLM key
-_MODEL_KEY_MAP: dict[tuple[str, str], str] = {
-    ("deepseek", "deepseek-v4-flash"): "deepseek/deepseek-v4-flash",
-    ("deepseek", "deepseek-v4-pro"): "deepseek/deepseek-v4-pro",
-}
 
 # Upstream matching mirrors Kano Proxy's resolve_model_price
 # (apps/api/crates/kano-proxy-core/src/pricing/litellm.rs), so a gateway
@@ -258,7 +198,6 @@ def _resolve_upstream_key(
 
 
 def resolve_model_key(
-    provider: str | None,
     model: str | None,
     pricing: dict[str, ModelPricing],
     *,
@@ -273,19 +212,16 @@ def resolve_model_key(
         return _resolve_upstream_key(served_upstream, pricing)
     if not model:
         return None
-    key = _MODEL_KEY_MAP.get((provider or "", model), model)
-    return key if key in pricing else None
+    return model if model in pricing else None
 
 
 def get_pricing_metadata(
-    provider: str | None,
     model: str | None,
     pricing: dict[str, ModelPricing],
     *,
     served_upstream: str | None = None,
-    today: date | None = None,
 ) -> PricingMetadata | None:
-    model_key = resolve_model_key(provider, model, pricing, served_upstream=served_upstream)
+    model_key = resolve_model_key(model, pricing, served_upstream=served_upstream)
     if model_key is None:
         return None
     p = pricing[model_key]
@@ -293,7 +229,7 @@ def get_pricing_metadata(
         model_key=model_key,
         source=p.pricing_source,
         source_url=p.pricing_source_url,
-        stale=p.is_stale(today),
+        stale=p.pricing_stale,
     )
 
 

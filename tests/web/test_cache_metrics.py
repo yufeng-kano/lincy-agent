@@ -83,8 +83,8 @@ def test_all_requests_reports_pricing_source_status():
         ResponseMetrics(
             ts=datetime(2026, 4, 11, 12, 0, tzinfo=UTC),
             round=1,
-            provider="deepseek",
-            model="deepseek-v4-pro",
+            provider="anthropic",
+            model="claude-opus-5",
             prompt_tokens=2000,
             completion_tokens=100,
             cache_read_tokens=1000,
@@ -92,8 +92,8 @@ def test_all_requests_reports_pricing_source_status():
             latency_ms=100,
             cost=0.001,
             turn_id="turn_000001",
-            pricing_source="local_override",
-            pricing_source_url="https://api-docs.deepseek.com/quick_start/pricing",
+            pricing_source="litellm_cache",
+            pricing_source_url="https://example.test/model_prices.json",
             pricing_stale=False,
         )
     ]
@@ -101,12 +101,12 @@ def test_all_requests_reports_pricing_source_status():
     rows = cache.get_all_requests(date(2026, 4, 11), date(2026, 4, 11))
     summary = cache.get_session_summary("s1")
 
-    assert rows[0]["pricing_source"] == "local_override"
+    assert rows[0]["pricing_source"] == "litellm_cache"
     assert rows[0]["pricing_stale"] is False
     assert summary is not None
     assert summary.pricing_sources == [
         {
-            "source": "local_override",
+            "source": "litellm_cache",
             "stale": False,
             "count": 1,
         }
@@ -355,8 +355,8 @@ def test_all_requests_exposes_the_serving_fallback():
     cache._files["s1"] = SessionFiles(session_dir=Path("/tmp/s1"), meta=_meta("s1"))
     cache._responses["s1"] = [
         _response(
-            served_provider="heyroute",
-            served_model="deepseek-v3",
+            served_provider="anthropic",
+            served_model="claude-opus-5",
             served_candidate_index=1,
         )
     ]
@@ -365,8 +365,8 @@ def test_all_requests_exposes_the_serving_fallback():
 
     # The intended profile is unchanged; the served fields are additive.
     assert rows[0]["model"] == "brain-agent"
-    assert rows[0]["served_provider"] == "heyroute"
-    assert rows[0]["served_model"] == "deepseek-v3"
+    assert rows[0]["served_provider"] == "anthropic"
+    assert rows[0]["served_model"] == "claude-opus-5"
     assert rows[0]["served_by_fallback"] is True
 
 
@@ -403,8 +403,8 @@ def test_session_detail_responses_carry_served_fields():
     cache._files["s1"] = SessionFiles(session_dir=Path("/tmp/s1"), meta=_meta("s1"))
     cache._responses["s1"] = [
         _response(
-            served_provider="heyroute",
-            served_model="deepseek-v3",
+            served_provider="anthropic",
+            served_model="claude-opus-5",
             served_candidate_index=1,
         )
     ]
@@ -425,7 +425,7 @@ def test_session_detail_responses_carry_served_fields():
 
     assert detail is not None
     response = detail["turns"][0]["responses"][0]
-    assert response["served_provider"] == "heyroute"
+    assert response["served_provider"] == "anthropic"
     assert response["served_by_fallback"] is True
 
 
@@ -471,7 +471,7 @@ _OPUS = ModelPricing(
     cache_creation_input_token_cost=5e-06,
     max_input_tokens=1_000_000,
 )
-_DEEPSEEK = ModelPricing(input_cost_per_token=1e-06, output_cost_per_token=2e-06)
+_FALLBACK = ModelPricing(input_cost_per_token=1e-06, output_cost_per_token=2e-06)
 
 
 def _response_line(seq: int, **overrides) -> str:
@@ -534,14 +534,14 @@ def test_plain_chat_record_with_reported_usage_is_priced(tmp_path):
 def test_fallback_candidate_prices_the_call_it_served(tmp_path):
     line = _response_line(
         1,
-        served_provider="deepseek",
-        served_model="deepseek-v4-pro",
+        served_provider="anthropic",
+        served_model="claude-opus-5",
         served_candidate_index=1,
         response={"prompt_tokens": 1000, "completion_tokens": 100, "usage_available": True},
     )
-    [row] = _ingest(tmp_path, {"deepseek/deepseek-v4-pro": _DEEPSEEK}, line)
+    [row] = _ingest(tmp_path, {"claude-opus-5": _FALLBACK}, line)
 
-    assert row.pricing_model_key == "deepseek/deepseek-v4-pro"
+    assert row.pricing_model_key == "claude-opus-5"
     assert row.cost == pytest.approx(1000 * 1e-06 + 100 * 2e-06)
 
 

@@ -19,8 +19,6 @@ from .session_reader import (
 _READ_CACHE_MEASURABLE_PROVIDERS = frozenset(
     {
         "anthropic",
-        "deepseek",
-        "heyroute",
         "kano_proxy",
         # The gateway's OpenAI surface fills prompt_tokens_details.cached_tokens
         # (kano-proxy docs/api.md), so audio rows are as measurable as openai.
@@ -29,7 +27,7 @@ _READ_CACHE_MEASURABLE_PROVIDERS = frozenset(
         "openrouter",
     }
 )
-_WRITE_CACHE_MEASURABLE_PROVIDERS = frozenset({"anthropic", "heyroute", "kano_proxy", "openrouter"})
+_WRITE_CACHE_MEASURABLE_PROVIDERS = frozenset({"anthropic", "kano_proxy", "openrouter"})
 
 
 def _compute_read_cache_rate(
@@ -249,13 +247,8 @@ class MetricsCache:
                 resp = rec.response
                 # Price what actually answered: the failover candidate when the
                 # record names one, and a gateway's upstream over both.
-                if rec.served_model:
-                    price_provider, price_model = rec.served_provider, rec.served_model
-                else:
-                    price_provider, price_model = rec.provider, rec.model
                 pricing_meta = get_pricing_metadata(
-                    price_provider,
-                    price_model,
+                    rec.served_model or rec.model,
                     self.pricing,
                     served_upstream=resp.served_upstream,
                 )

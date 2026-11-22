@@ -55,11 +55,11 @@ def _failover_client(primary, fallback):
                 model="brain-agent",
             ),
             FailoverCandidate(
-                key="heyroute-fallback",
-                label="heyroute:deepseek-v3",
+                key="anthropic-fallback",
+                label="anthropic:claude-opus-5",
                 client=fallback,
-                provider="heyroute",
-                model="deepseek-v3",
+                provider="anthropic",
+                model="claude-opus-5",
             ),
         ],
         cooldown_seconds=1800,
@@ -109,8 +109,8 @@ def test_debug_wrapper_records_the_fallback_that_served():
     served = sink.completed[0]
     assert served is not None
     assert (served.provider, served.model, served.index) == (
-        "heyroute",
-        "deepseek-v3",
+        "anthropic",
+        "claude-opus-5",
         1,
     )
 
@@ -133,7 +133,7 @@ def test_debug_wrapper_records_served_candidate_on_failure():
 
     served = sink.failed[0]
     assert served is not None
-    assert served.provider == "heyroute"
+    assert served.provider == "anthropic"
 
 
 def test_debug_wrapper_leaves_served_unknown_without_failover():

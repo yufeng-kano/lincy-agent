@@ -446,9 +446,9 @@ class TestDebugArtifacts:
             response=LLMResponse(content="ok", tool_calls=[]),
             latency_ms=120,
             served=ServedCandidate(
-                provider="heyroute",
-                model="deepseek-v3",
-                label="heyroute:deepseek-v3",
+                provider="anthropic",
+                model="claude-opus-5",
+                label="anthropic:claude-opus-5",
                 index=1,
             ),
         )
@@ -460,8 +460,8 @@ class TestDebugArtifacts:
         # The intended profile stays untouched; the served fields are additive.
         assert response.provider == "kano_proxy"
         assert response.model == "brain-agent"
-        assert response.served_provider == "heyroute"
-        assert response.served_model == "deepseek-v3"
+        assert response.served_provider == "anthropic"
+        assert response.served_model == "claude-opus-5"
         assert response.served_candidate_index == 1
 
         event_path = sessions_dir / sid / "events.jsonl"
@@ -471,7 +471,7 @@ class TestDebugArtifacts:
             if line.strip()
         ]
         response_event = next(e for e in events if e["kind"] == "llm_response")
-        assert response_event["data"]["served_provider"] == "heyroute"
+        assert response_event["data"]["served_provider"] == "anthropic"
         assert response_event["data"]["served_candidate_index"] == 1
 
     def test_text_response_record_keeps_reported_usage_out_of_the_turn(
