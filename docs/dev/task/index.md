@@ -7,7 +7,6 @@
 | 文件 | 說明 | 狀態 |
 |------|------|------|
 | [gui-native-input-backend.md](gui-native-input-backend.md) | GUI 原生輸入後端的真機回歸 | 進行中（待真機回歸） |
-| [line-adapter.md](line-adapter.md) | LINE Adapter（操作 LINE Desktop 收發訊息） | 草稿 |
 | [memory-import.md](memory-import.md) | 匯入 ChatGPT / Claude / LINE 對話歷史 | 草稿 |
 
 ## 流程
