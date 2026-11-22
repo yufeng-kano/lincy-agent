@@ -49,9 +49,8 @@ class CompactorAgent:
     def summarize(self, entries: list[SessionEntry]) -> str:
         """Summarize a slice of conversation history into distilled text.
 
-        Latency note: this runs synchronously in the turn's critical path
-        (triggered from soft-limit compaction), so cfgs/agent.yaml picks a
-        fast model for agents.compactor rather than a deep-thinking one.
+        Runs synchronously in the turn's critical path (soft-limit and
+        overflow compaction); the local fallback covers a slow or failed call.
         """
         transcript = "\n".join(line for line in (_entry_line(e) for e in entries) if line)
         messages = [

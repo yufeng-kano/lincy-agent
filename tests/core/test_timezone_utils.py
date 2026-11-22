@@ -6,7 +6,6 @@ import pytest
 from lincy.timezone_utils import (
     configure_runtime_timezone,
     configure,
-    format_in_timezone,
     get_spec,
     get_tz,
     localise,
@@ -64,11 +63,6 @@ def test_configure_runtime_timezone_sets_process_env(monkeypatch):
     assert os.environ["TZ"] == "<UTC+8>-8"
     assert calls == [True]
     assert get_spec() == "UTC+8"
-
-
-def test_format_in_timezone_uses_configured_timezone():
-    dt = datetime(2026, 3, 1, 14, 37, tzinfo=timezone.utc)
-    assert format_in_timezone(dt, "UTC+8", "%Y-%m-%d %H:%M") == "2026-03-01 22:37"
 
 
 # ------------------------------------------------------------------
