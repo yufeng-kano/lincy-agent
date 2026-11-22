@@ -60,7 +60,6 @@ def create_control_router(
     @router.get("/health")
     def health(request: Request) -> dict:
         return {
-            "status": "ok",
             "state": handle.state().value,
             "pid": os.getpid(),
             "session_id": handle.session_id(),

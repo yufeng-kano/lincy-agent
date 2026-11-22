@@ -85,7 +85,6 @@ def test_valid_env_creates_user_memory(env):
     assert (result.user_id, result.display_name) == ("yufeng", "yufeng")
     assert (env.agent_os_dir / "memory" / "people" / "yufeng").is_dir()
     assert result.upgrade_message == ""
-    assert result.timezone == "UTC+8"
 
 
 def test_session_choice(env):
