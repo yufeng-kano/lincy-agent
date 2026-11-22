@@ -754,7 +754,6 @@ class AgentCore:
             self.registry,
             self.console,
             missing_targets=missing_targets,
-            turns_accumulated=turns_accumulated,
             max_retries=self.config.tools.memory_sync.max_retries,
             reminder_text=reminder_text,
             on_before_tool_call=on_before_tool_call,

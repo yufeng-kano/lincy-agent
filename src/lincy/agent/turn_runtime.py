@@ -272,9 +272,8 @@ def _run_memory_sync_side_channel(
     registry: ToolRegistry,
     console: AgentUiPort,
     missing_targets: list[str],
-    turns_accumulated: int = 1,
+    reminder_text: str,
     max_retries: int = 1,
-    reminder_text: str | None = None,
     on_before_tool_call: Callable[[ToolCall], None] | None = None,
     is_cancel_requested: Callable[[], bool] | None = None,
     on_cancel_pending: Callable[[], None] | None = None,
@@ -290,16 +289,7 @@ def _run_memory_sync_side_channel(
         return False
 
     local_messages = builder.build(conversation)
-    local_messages.append(
-        Message(
-            role="user",
-            content=reminder_text
-            or _build_memory_sync_reminder(
-                missing_targets,
-                turns_accumulated,
-            ),
-        ),
-    )
+    local_messages.append(Message(role="user", content=reminder_text))
 
     def execute_memory_edit(tool_call: ToolCall):
         if tool_call.name != "memory_edit" or not registry.has_tool(tool_call.name):

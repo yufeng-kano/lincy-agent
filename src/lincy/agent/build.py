@@ -375,8 +375,8 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
                 client,
                 sink=session_mgr,
                 client_label=session_debug_label,
-                provider=getattr(agent_config.llm, "provider", None),
-                model=getattr(agent_config.llm, "model", None),
+                provider=agent_config.llm.provider,
+                model=agent_config.llm.model,
             )
         return client
 
@@ -384,7 +384,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         """Breakpoint marker for a sub-agent loop, None when caching is off."""
         return build_cache_control(
             resolve_breakpoint_cache_ttl(
-                provider=getattr(agent_config.llm, "provider", ""),
+                provider=agent_config.llm.provider,
                 enabled=agent_config.cache.enabled,
                 configured_ttl=agent_config.cache.ttl,
             )
@@ -393,7 +393,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
     def _subagent_cache_tool_results(agent_config) -> bool:
         """True when every candidate's adapter renders tool-result breakpoints."""
         return all(
-            getattr(llm_config, "provider", "") in TOOL_RESULT_BREAKPOINT_PROVIDERS
+            llm_config.provider in TOOL_RESULT_BREAKPOINT_PROVIDERS
             for llm_config in (agent_config.llm, *agent_config.llm_fallbacks)
         )
 
@@ -430,7 +430,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         session_debug_label="brain",
     )
     memory_sync_client = None
-    if getattr(brain_agent_config.llm, "provider", "") == "openrouter":
+    if brain_agent_config.llm.provider == "openrouter":
         memory_sync_client = _build_subagent_client(
             "memory_sync",
             brain_agent_config,
@@ -850,8 +850,8 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
             cache_control=_subagent_cache_control(worker_config),
             cache_tool_results=_subagent_cache_tool_results(worker_config),
             sink=session_mgr,
-            provider=getattr(worker_config.llm, "provider", None),
-            model=getattr(worker_config.llm, "model", None),
+            provider=worker_config.llm.provider,
+            model=worker_config.llm.model,
             ui_console=console,
             tool_overrides=worker_overrides,
             extra_tools=worker_extra_tools,
