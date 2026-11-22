@@ -563,3 +563,17 @@ def test_context_length_exceeded_not_retried():
 
     with pytest.raises(ContextLengthExceededError):
         client.chat([Message(role="user", content="hi")])
+
+
+def test_context_length_exceeded_not_retried_chat_with_tools():
+    """ContextLengthExceededError propagates immediately from chat_with_tools."""
+    from lincy.llm.schema import ContextLengthExceededError
+
+    base = _StubClient(
+        chat_effects=[],
+        tool_effects=[ContextLengthExceededError("token limit exceeded")],
+    )
+    client = with_llm_retry(base, transient_retries=3, rate_limit_retries=3)
+
+    with pytest.raises(ContextLengthExceededError):
+        client.chat_with_tools([Message(role="user", content="hi")], [])

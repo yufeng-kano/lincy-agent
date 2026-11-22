@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 from ....llm.schema import ToolDefinition, ToolParameter
-from .mail_store import MAIL_ROOT, SCOPE_ORDER, MailStore, public_fields
+from .mail_store import MAIL_ROOT, MESSAGE_REF_RE, SCOPE_ORDER, MailStore, public_fields
 from .runtime import _datetime_to_app_iso, _error, _json_output, _parse_local_datetime
 
 _APPLE_MAIL_DEFAULT_SCAN_LIMIT = 300
@@ -18,6 +18,18 @@ _APPLE_MAIL_MAX_SCAN_LIMIT = 2_000
 _APPLE_MAIL_GET_CONTENT_MAX_CHARS = 20_000
 _APPLE_MAIL_TRASH_MAX_MESSAGES = 20
 _APPLE_MAIL_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _malformed_ref_error(refs: list[str]) -> str | None:
+    """Reject refs that are not mailmsg:<id> before the store lookup.
+
+    The store answers an unparsable ref with "message not found", which
+    reads as "the mail is gone" when the model passed the bare numeric id.
+    """
+    malformed = [ref for ref in refs if MESSAGE_REF_RE.fullmatch(ref.strip()) is None]
+    if not malformed:
+        return None
+    return _error(f"message_ref must look like mailmsg:<id> (got {', '.join(malformed)})")
 
 
 def _parse_mail_range_datetime(value: str | None, *, field_name: str) -> str | None:
@@ -439,12 +451,16 @@ def create_mail_tool(bridge: MacOSAppBridge) -> Callable[..., str]:
             if action == "get":
                 if not message_ref:
                     return _error("'message_ref' is required for get")
+                if error := _malformed_ref_error([message_ref]):
+                    return error
                 return _json_output(
                     bridge.mail_get(message_ref=message_ref, scope=scope)
                 )
             if action == "export_attachment":
                 if not message_ref:
                     return _error("'message_ref' is required for export_attachment")
+                if error := _malformed_ref_error([message_ref]):
+                    return error
                 return _json_output(
                     bridge.mail_export_attachment(
                         message_ref=message_ref,
@@ -459,6 +475,8 @@ def create_mail_tool(bridge: MacOSAppBridge) -> Callable[..., str]:
                 refs = list(dict.fromkeys(refs))
                 if not refs:
                     return _error("'message_refs' is required for trash")
+                if error := _malformed_ref_error(refs):
+                    return error
                 if len(refs) > _APPLE_MAIL_TRASH_MAX_MESSAGES:
                     return _error(
                         f"trash accepts at most {_APPLE_MAIL_TRASH_MAX_MESSAGES} messages"

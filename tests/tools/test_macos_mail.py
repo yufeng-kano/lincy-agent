@@ -521,7 +521,18 @@ def test_tool_output_is_json(bridge: MacOSAppBridge):
     assert payload["result_truncated"] is True
 
 
-def test_get_accepts_only_mailmsg_refs(bridge: MacOSAppBridge):
-    assert bridge.mail_get(message_ref=" mailmsg:1001 ", scope=None)["message"]["message_ref"] == "mailmsg:1001"
+def test_tool_accepts_only_mailmsg_refs(bridge: MacOSAppBridge):
+    def fail(*args, **kwargs):
+        raise AssertionError("JXA must not run")
+
+    bridge._run_jxa_json = fail  # type: ignore[method-assign]
+    tool = create_mail_tool(bridge)
+    assert json.loads(tool(action="get", message_ref=" mailmsg:1001 "))["message"]["message_ref"] == "mailmsg:1001"
+    # A well-formed ref that is not in the index is "not found" ...
+    assert tool(action="get", message_ref="mailmsg:999") == "Error: message not found: mailmsg:999"
+    # ... while a malformed one is an argument error naming the expected form.
     for ref in ("1001", "mailmsg:abc", "msg:1001"):
-        assert bridge.mail_get(message_ref=ref, scope=None) == {"ok": False, "error": f"message not found: {ref}"}
+        expected = f"Error: message_ref must look like mailmsg:<id> (got {ref})"
+        assert tool(action="get", message_ref=ref) == expected
+        assert tool(action="export_attachment", message_ref=ref) == expected
+        assert tool(action="trash", message_refs=["mailmsg:1001", ref]) == expected

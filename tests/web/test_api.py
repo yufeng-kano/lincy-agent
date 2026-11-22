@@ -130,3 +130,23 @@ def test_spa_fallback_does_not_serve_files_outside_static_dir(settings, tmp_path
     assert resp.status_code == 200
     assert resp.text == "<html>spa</html>"
 
+
+
+def test_dashboard_shape(settings):
+    # The dashboard SPA reads exactly these keys (SummaryCards, DailyCacheChart).
+    client = _client(settings, WebState(cache=_FakeCache()))
+
+    resp = client.get("/api/dashboard?from=2026-10-01&to=2026-10-06")
+
+    assert resp.status_code == 200
+    assert set(resp.json()) == set([
+        "total_cost",
+        "total_turns",
+        "total_sessions",
+        "read_cache_rate",
+        "brain_read_cache_rate",
+        "total_cache_write",
+        "write_cache_measurable",
+        "daily_costs",
+        "pricing_sources",
+    ])

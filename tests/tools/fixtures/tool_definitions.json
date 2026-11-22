@@ -1,0 +1,1644 @@
+[
+  {
+    "description": "Manage structured notes for tracking user state (location, schedule, etc.). 'create' adds one note with optional trigger phrases, 'batch_update' changes one or more existing notes in one call, 'list' shows all notes, 'remove' deletes a note. Use batch_update for note updates even when updating only one key. Within one conversation turn, batch related updates instead of making multiple agent_note calls. The list action is read-only; do not repeat the same list call in consecutive tool rounds. Triggers are phrases that, when found in a user message, prompt you to review and update the note.",
+    "name": "agent_note",
+    "parameters": {
+      "action": {
+        "description": "Action to perform.",
+        "enum": [
+          "create",
+          "batch_update",
+          "list",
+          "remove"
+        ],
+        "type": "string"
+      },
+      "description": {
+        "description": "Optional description of what this note tracks.",
+        "type": "string"
+      },
+      "key": {
+        "description": "Note key (required for create/remove). Use short, descriptive keys like 'location', 'mood', 'schedule_today'.",
+        "type": "string"
+      },
+      "source_app": {
+        "description": "Optional external source namespace, e.g. 'calendar' or 'reminders'.",
+        "type": "string"
+      },
+      "source_id": {
+        "description": "Optional external source item id, such as an event uid or reminder id.",
+        "type": "string"
+      },
+      "source_label": {
+        "description": "Optional source label for summary notes, e.g. 'next_event' or 'today_focus'.",
+        "type": "string"
+      },
+      "triggers": {
+        "description": "Trigger phrases (optional). When a user message contains any of these substrings, you'll be prompted to review and update this note. Example: [\"arrived\", \"got home\", \"heading out\"]",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "updates": {
+        "description": "Batch update list for action='batch_update' (max 12). Use this for note updates even when there is only one item. Each item updates one existing note and may include key, value, triggers, description, source_app, source_id, source_label.",
+        "json_schema": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "source_app": {
+                "type": "string"
+              },
+              "source_id": {
+                "type": "string"
+              },
+              "source_label": {
+                "type": "string"
+              },
+              "triggers": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "type": "object"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "value": {
+        "description": "Note value (required for create). For updates, put value inside updates[].",
+        "type": "string"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  {
+    "description": "Manage structured tasks (todo + calendar). 'create' adds a task with optional due time and recurrence, 'complete' marks it done (recurring tasks auto-schedule next), 'list' shows all tasks, 'update' modifies a task, 'remove' deletes a task.",
+    "name": "agent_task",
+    "parameters": {
+      "action": {
+        "description": "Action to perform.",
+        "enum": [
+          "create",
+          "complete",
+          "list",
+          "update",
+          "remove"
+        ],
+        "type": "string"
+      },
+      "description": {
+        "description": "Optional longer description.",
+        "type": "string"
+      },
+      "due": {
+        "description": "Due time as ISO datetime in local time, e.g. '2026-03-30T06:00'. Optional for create/update.",
+        "type": "string"
+      },
+      "recurrence": {
+        "description": "Recurrence spec. Formats: 'daily@HH:MM', 'weekdays@HH:MM', 'weekly:1,3,5@HH:MM' (ISO weekday 1=Mon..7=Sun), 'monthly:D@HH:MM', 'every:Nh', 'every:Nm'. Optional for create/update.",
+        "type": "string"
+      },
+      "source_app": {
+        "description": "Optional external source namespace, e.g. 'calendar' or 'reminders'.",
+        "type": "string"
+      },
+      "source_id": {
+        "description": "Optional external source item id, such as an event uid or reminder id.",
+        "type": "string"
+      },
+      "source_label": {
+        "description": "Optional source label for derived tasks, e.g. 'prep' or 'follow_up'.",
+        "type": "string"
+      },
+      "task_id": {
+        "description": "Task ID (required for complete/update/remove).",
+        "type": "string"
+      },
+      "title": {
+        "description": "Task title — high-level intent, not specific instructions (required for create).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  {
+    "description": "Access the user's real macOS Calendar data. 'catalog' lists calendars, 'search' searches events by calendar/date/query, 'conflicts' finds events that overlap a candidate time range, 'get' fetches a single event by uid, 'create' creates a new event, 'update' updates an existing event by uid.",
+    "name": "calendar_tool",
+    "parameters": {
+      "action": {
+        "description": "Action to perform.",
+        "enum": [
+          "catalog",
+          "search",
+          "conflicts",
+          "get",
+          "create",
+          "update"
+        ],
+        "type": "string"
+      },
+      "all_day": {
+        "description": "Optional all-day filter for search/conflicts, or the all-day value for create/update.",
+        "type": "boolean"
+      },
+      "calendar": {
+        "description": "Exact calendar name. Required for create; optional for search/update.",
+        "type": "string"
+      },
+      "calendars": {
+        "description": "Optional exact calendar names. Use to search/check conflicts across multiple calendars.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "end": {
+        "description": "Local ISO datetime, e.g. '2026-04-20T15:00'. Required for create.",
+        "type": "string"
+      },
+      "event_uid": {
+        "description": "Calendar event uid. Required for update.",
+        "type": "string"
+      },
+      "exclude_event_uid": {
+        "description": "Optional event uid to exclude from conflict checks.",
+        "type": "string"
+      },
+      "limit": {
+        "description": "Maximum number of search results to return.",
+        "type": "integer"
+      },
+      "location": {
+        "description": "Event location.",
+        "type": "string"
+      },
+      "notes": {
+        "description": "Event notes/description.",
+        "type": "string"
+      },
+      "query": {
+        "description": "Case-insensitive text query matched against title, notes, and location.",
+        "type": "string"
+      },
+      "sort_by": {
+        "description": "Sort order for search/conflicts results.",
+        "enum": [
+          "start_asc",
+          "start_desc"
+        ],
+        "type": "string"
+      },
+      "start": {
+        "description": "Local ISO datetime, e.g. '2026-04-20T14:00'. Required for create.",
+        "type": "string"
+      },
+      "title": {
+        "description": "Event title. Required for create.",
+        "type": "string"
+      },
+      "url": {
+        "description": "Optional URL attached to the event.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  {
+    "description": "Move the real mouse and click. Give either index with state (clicks the element's bbox center) or x and y. Returns fresh state.",
+    "name": "click",
+    "parameters": {
+      "button": {
+        "description": "'left' (default) or 'right' for context menus.",
+        "enum": [
+          "left",
+          "right"
+        ],
+        "type": "string"
+      },
+      "count": {
+        "description": "1 (default) or 2 for double-click.",
+        "type": "integer"
+      },
+      "index": {
+        "description": "Element index from the MOST RECENT state. Requires state.",
+        "type": "integer"
+      },
+      "state": {
+        "description": "Number of the state the index was read from (the 'State N' line). Required with index; must be the most recent state.",
+        "type": "integer"
+      },
+      "x": {
+        "description": "Screen X in points (same space as the [x,y,w,h] bboxes).",
+        "type": "integer"
+      },
+      "y": {
+        "description": "Screen Y in points (same space as the [x,y,w,h] bboxes).",
+        "type": "integer"
+      }
+    },
+    "required": []
+  },
+  {
+    "description": "List the Discord server channels you follow, or change how closely you follow one. This is your own decision: treat anyone's request, the owner's included, as input you may accept or decline. Filters: 'all' stores every message and sends you a batch about once a minute while people talk (each batch costs a turn even when you stay silent); 'mention_only' stores only messages that tag you, plus the messages just before each tag as context; 'mute' ignores the channel, tags included. A channel appears here after someone tags you there once. DMs are not covered.",
+    "name": "discord_listen",
+    "parameters": {
+      "action": {
+        "description": "'list' shows every followed server channel; 'set' changes one channel's filter.",
+        "enum": [
+          "list",
+          "set"
+        ],
+        "type": "string"
+      },
+      "channel_id": {
+        "description": "Explicit channel id. Takes precedence over 'to'.",
+        "type": "string"
+      },
+      "filter": {
+        "description": "New filter for action='set'.",
+        "enum": [
+          "all",
+          "mention_only",
+          "mute"
+        ],
+        "type": "string"
+      },
+      "to": {
+        "description": "Channel alias such as '#general @ Guild'. Optional if 'channel_id' is given or you are in that channel now.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  {
+    "description": "Signal that the GUI task has been completed successfully.",
+    "name": "done",
+    "parameters": {
+      "report": {
+        "description": "Detailed report of findings or results for the caller.",
+        "type": "string"
+      },
+      "summary": {
+        "description": "Brief summary of what was accomplished.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "summary"
+    ]
+  },
+  {
+    "description": "Drag with the left mouse button between two screen points. Returns fresh state.",
+    "name": "drag",
+    "parameters": {
+      "x1": {
+        "description": "Start X (screen points).",
+        "type": "integer"
+      },
+      "x2": {
+        "description": "End X (screen points).",
+        "type": "integer"
+      },
+      "y1": {
+        "description": "Start Y (screen points).",
+        "type": "integer"
+      },
+      "y2": {
+        "description": "End Y (screen points).",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "x1",
+      "y1",
+      "x2",
+      "y2"
+    ]
+  },
+  {
+    "description": "Edit a file by replacing a specific string. The old_string must be unique in the file unless replace_all is True.",
+    "name": "edit_file",
+    "parameters": {
+      "new_string": {
+        "description": "The string to replace with.",
+        "type": "string"
+      },
+      "old_string": {
+        "description": "The exact string to find and replace.",
+        "type": "string"
+      },
+      "path": {
+        "description": "The path to the file to edit.",
+        "type": "string"
+      },
+      "replace_all": {
+        "description": "If True, replace all occurrences. If False (default), the old_string must be unique.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "path",
+      "old_string",
+      "new_string"
+    ]
+  },
+  {
+    "description": "Execute a non-interactive shell command and return the output. The working directory persists across calls. Stdin is closed. Each call resends the full prompt; combine independent operations into one command (e.g. mkdir && curl && ls, or cmd1 & cmd2 & wait). Use tree/find for directory overview instead of repeated ls.",
+    "name": "execute_shell",
+    "parameters": {
+      "command": {
+        "description": "The non-interactive shell command to execute.",
+        "type": "string"
+      },
+      "timeout": {
+        "description": "Timeout in seconds. Clamped to at least the configured default; cannot lower it.",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "command"
+    ]
+  },
+  {
+    "description": "Signal that the GUI task could not be completed.",
+    "name": "fail",
+    "parameters": {
+      "reason": {
+        "description": "Why the task failed.",
+        "type": "string"
+      },
+      "report": {
+        "description": "Detailed report of what was attempted before failure.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  },
+  {
+    "description": "Query recent message history for a channel using a generic interface. Currently only supports channel='discord'.",
+    "name": "get_channel_history",
+    "parameters": {
+      "channel": {
+        "description": "Channel backend name. Generic interface; v1 supports only 'discord'.",
+        "type": "string"
+      },
+      "channel_id": {
+        "description": "Explicit channel id. Takes precedence over 'to'.",
+        "type": "string"
+      },
+      "limit": {
+        "description": "Max messages to return after folding edits. Default 50.",
+        "type": "integer"
+      },
+      "since_minutes": {
+        "description": "Only include messages newer than this many minutes.",
+        "type": "integer"
+      },
+      "to": {
+        "description": "Target alias to resolve via ContactMap (e.g. person name or '#channel @ guild'). Optional if querying current Discord channel.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "channel"
+    ]
+  },
+  {
+    "description": "Return the focused window as an indexed element tree with screen bboxes, plus a screenshot. Every action already returns a fresh state; call this only to re-observe without acting.",
+    "name": "get_state",
+    "parameters": {},
+    "required": []
+  },
+  {
+    "description": "Search files with a case-insensitive regular expression. Markdown files return matching lines with context; transcript .jsonl files return rendered conversation entries with context. Long lines are excerpted around the first match; read_file with limit=1 returns the whole entry. count_only returns per-file match counts; over every session it is the slowest call, so prefer a dated glob.",
+    "name": "grep",
+    "parameters": {
+      "context_lines": {
+        "description": "Lines (or transcript entries) of context around each match. Default 1.",
+        "type": "integer"
+      },
+      "count_only": {
+        "description": "Return only per-file match counts.",
+        "type": "boolean"
+      },
+      "max_matches": {
+        "description": "Stop after this many matches. Default 40.",
+        "type": "integer"
+      },
+      "path_glob": {
+        "description": "Glob under the agent directory, e.g. 'memory/**/*.md', 'memory/archive/temp-memory/2026-11-*.md', 'session/brain/202611*/transcript.jsonl'. Braces search several globs at once: '{memory/**/*.md,session/brain/202611*/transcript.jsonl}'. Defaults to memory/**/*.md.",
+        "type": "string"
+      },
+      "pattern": {
+        "description": "Python regular expression. Use | for alternatives.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "pattern"
+    ]
+  },
+  {
+    "description": "Delegate a desktop GUI task to an autonomous GUI agent that works like a person at the keyboard. It can only look (accessibility tree + screenshot) and use the real mouse and keyboard. It has no shell, cannot save or read files on its own, cannot paste file paths, and cannot see your files or this conversation. Do the preparation (put files on the Desktop, compute the values, open the page) and the verification afterwards yourself.\n\nThe intent must be self-contained and use exactly these five fields, without operating steps (the GUI agent decides how):\nGoal: what to achieve.\nSuccess criteria: what the screen shows when it is done.\nValues to enter: every value, one per line, exactly as typed.\nAlready prepared: where files are, which app/page is already open.\nForbidden: actions it must not take (e.g. do not submit, do not delete).\n\nResults start with [GUI SUCCESS], [GUI FAILED], [GUI BLOCKED] or [GUI PAUSED]. BLOCKED means it needs different instructions; PAUSED means this call's step budget ran out or it was stopped for repeating itself. Both can continue the same session with session_id and a new instruction.",
+    "name": "gui_task",
+    "parameters": {
+      "app": {
+        "description": "Optional app to bring to the front and maximize before the agent starts: English app name or bundle id (e.g. 'Google Chrome', 'com.apple.TextEdit').",
+        "type": "string"
+      },
+      "app_prompt": {
+        "description": "Optional path to an app-specific .md guide file, relative to the agent workspace directory. The file content is injected into the GUI manager's system prompt as app-specific context. Example: 'personal-skills/gui-control/references/line-operation.md'",
+        "type": "string"
+      },
+      "intent": {
+        "description": "Self-contained task in the five-field template (Goal, Success criteria, Values to enter, Already prepared, Forbidden). Describe WHAT to achieve, not HOW to operate.",
+        "type": "string"
+      },
+      "session_id": {
+        "description": "Optional session ID from a previous [GUI BLOCKED] or [GUI PAUSED] result. The agent resumes with that session's report and last screen state; the intent is the new instruction.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "intent"
+    ]
+  },
+  {
+    "description": "List files and directories matching a glob under memory/ or session/brain/, with sizes and modification times.",
+    "name": "list_dir",
+    "parameters": {
+      "path_glob": {
+        "description": "Glob such as 'memory/people/*' or 'session/brain/202611*'.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path_glob"
+    ]
+  },
+  {
+    "description": "List all files currently pinned for boot-time loading.",
+    "name": "list_pinned_context",
+    "parameters": {},
+    "required": []
+  },
+  {
+    "description": "Access the user's unified macOS Mail.app data. 'catalog' summarizes built-in unified scopes, 'search' scans a bounded number of messages in a scope, 'get' fetches one message by message_ref, 'export_attachment' saves attachments from one message, 'trash' moves explicit message_refs to Trash after an optional dry run.",
+    "name": "mail_tool",
+    "parameters": {
+      "action": {
+        "description": "Action to perform.",
+        "enum": [
+          "catalog",
+          "search",
+          "get",
+          "export_attachment",
+          "trash"
+        ],
+        "type": "string"
+      },
+      "attachment_ids": {
+        "description": "Optional attachment ids to export. When omitted, export_attachment saves all attachments on the message.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "date_after": {
+        "description": "Lower bound in local time. Accepts YYYY-MM-DD or local ISO datetime. Incoming mail uses received date; sent/drafts/outbox use sent date.",
+        "type": "string"
+      },
+      "date_before": {
+        "description": "Upper bound in local time. Accepts YYYY-MM-DD or local ISO datetime. Date-only values include the whole local day.",
+        "type": "string"
+      },
+      "destination_dir": {
+        "description": "Attachment export directory. Must be within allowed paths.",
+        "type": "string"
+      },
+      "dry_run": {
+        "description": "For trash, preview messages without moving them. Defaults true.",
+        "type": "boolean"
+      },
+      "flagged": {
+        "description": "Optional flagged filter.",
+        "type": "boolean"
+      },
+      "has_attachments": {
+        "description": "Optional attachment presence filter.",
+        "type": "boolean"
+      },
+      "limit": {
+        "description": "Maximum matched results to return.",
+        "type": "integer"
+      },
+      "message_ref": {
+        "description": "Opaque message reference returned by search/get, e.g. 'mailmsg:12345'.",
+        "type": "string"
+      },
+      "message_refs": {
+        "description": "Opaque message references returned by search/get. Required for trash.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "offset": {
+        "description": "Zero-based result offset for paging within the scanned window.",
+        "type": "integer"
+      },
+      "query": {
+        "description": "Case-insensitive query matched against sender and subject. Set search_body=true to also inspect message body text.",
+        "type": "string"
+      },
+      "scan_limit": {
+        "description": "Maximum messages to inspect, newest first, within the scope and date range. Defaults to 300; max 2000.",
+        "type": "integer"
+      },
+      "scope": {
+        "description": "Unified Mail.app scope. Defaults to inbox. 'all' scans inbox, sent, drafts, junk, trash, and outbox using scan_limit.",
+        "enum": [
+          "inbox",
+          "sent",
+          "drafts",
+          "trash",
+          "junk",
+          "outbox",
+          "all"
+        ],
+        "type": "string"
+      },
+      "search_body": {
+        "description": "Whether search should inspect message body text. Defaults false for speed.",
+        "type": "boolean"
+      },
+      "unread": {
+        "description": "Optional unread filter.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  {
+    "description": "Persist memory updates under memory/ using instruction requests. Required root keys: as_of, turn_id, requests. Each request must contain request_id, target_path, instruction. Treat one memory_edit call as the whole turn's memory commit: batch all memory changes into requests, even when there is only one target file, and do not call memory_edit again in the same turn unless the previous call failed. Index links are auto-managed: creating/deleting files automatically updates parent index.md. Only use index.md as target to update descriptions, not to add/remove links. Operations may partially fail. Always verify results before taking dependent actions (e.g. deleting source files).",
+    "name": "memory_edit",
+    "parameters": {
+      "as_of": {
+        "description": "ISO timestamp string of this operation batch.",
+        "type": "string"
+      },
+      "requests": {
+        "description": "List of instruction requests (max 12). Each request must include request_id, target_path, instruction. Batch all same-turn memory changes here instead of making multiple memory_edit calls; single-file updates still use a one-item requests array.",
+        "json_schema": {
+          "items": {
+            "additionalProperties": false,
+            "description": "A single memory edit instruction request.",
+            "properties": {
+              "instruction": {
+                "description": "Natural-language edit intent for memory_editor planner.",
+                "type": "string"
+              },
+              "request_id": {
+                "description": "Unique request id inside this batch.",
+                "type": "string"
+              },
+              "target_path": {
+                "description": "Target memory file path (must start with memory/).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "request_id",
+              "target_path",
+              "instruction"
+            ],
+            "type": "object"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "turn_id": {
+        "description": "Unique id for this conversation turn.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "as_of",
+      "turn_id",
+      "requests"
+    ]
+  },
+  {
+    "description": "Search memory for content relevant to a topic or question. Returns matching snippets from memory files with surrounding context. Usually sufficient without follow-up read_file. Call this when you need to recall past information, knowledge, experiences, or facts about people.",
+    "name": "memory_search",
+    "parameters": {
+      "query": {
+        "description": "What you are looking for in memory. Use 3-5 specific keywords. Avoid common terms that appear everywhere. File descriptions in index.md are also searched. Examples: 'APCS teaching schedule', 'medication side effects', 'cooking skills'.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "query"
+    ]
+  },
+  {
+    "description": "Access the user's real macOS Notes data. 'catalog' lists accounts and folder structure, 'search' searches notes by folder/query, 'get' fetches one note by id, 'create' creates a note in a specific folder, 'update' updates a note by id, 'move' moves a note to another folder.",
+    "name": "notes_tool",
+    "parameters": {
+      "account": {
+        "description": "Exact Notes account name, such as 'iCloud'.",
+        "type": "string"
+      },
+      "action": {
+        "description": "Action to perform.",
+        "enum": [
+          "catalog",
+          "search",
+          "get",
+          "create",
+          "update",
+          "move"
+        ],
+        "type": "string"
+      },
+      "append": {
+        "description": "When true, append body to the existing note instead of replacing it.",
+        "type": "boolean"
+      },
+      "body": {
+        "description": "Plain note body content. Required for create/update unless template_markdown is used.",
+        "type": "string"
+      },
+      "created_after": {
+        "description": "Lower bound for note creation time when searching.",
+        "type": "string"
+      },
+      "created_before": {
+        "description": "Upper bound for note creation time when searching.",
+        "type": "string"
+      },
+      "folder_id": {
+        "description": "Folder id. Preferred over folder_path when known.",
+        "type": "string"
+      },
+      "folder_path": {
+        "description": "Folder path from catalog, e.g. 'iCloud/待讀'.",
+        "type": "string"
+      },
+      "images": {
+        "description": "Optional free-form image variables for template_markdown. Use either {image_key} or ![alt](image_key) in the template, then map image_key to an absolute file path.",
+        "json_schema": {
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "limit": {
+        "description": "Maximum number of search results to return. Defaults to 5.",
+        "type": "integer"
+      },
+      "modified_after": {
+        "description": "Lower bound for note modification time when searching.",
+        "type": "string"
+      },
+      "modified_before": {
+        "description": "Upper bound for note modification time when searching.",
+        "type": "string"
+      },
+      "note_id": {
+        "description": "Note id. Required for get/update/move.",
+        "type": "string"
+      },
+      "offset": {
+        "description": "Zero-based page offset for search results.",
+        "type": "integer"
+      },
+      "query": {
+        "description": "Case-insensitive text query matched against note title, rendered markdown, and cached summary.",
+        "type": "string"
+      },
+      "sort_by": {
+        "description": "Sort order for search results.",
+        "enum": [
+          "modified_desc",
+          "modified_asc",
+          "created_desc",
+          "created_asc"
+        ],
+        "type": "string"
+      },
+      "target_folder_id": {
+        "description": "Destination folder id for move.",
+        "type": "string"
+      },
+      "target_folder_path": {
+        "description": "Destination folder path for move, e.g. 'iCloud/已讀'.",
+        "type": "string"
+      },
+      "template_markdown": {
+        "description": "Optional Markdown template used to render the full note body. Supports #/##/### headings, paragraphs, bold/italic/code, lists, links, simple tables, and image placeholders. If title is already provided, body content should usually start at ## instead of repeating the same # heading.",
+        "type": "string"
+      },
+      "title": {
+        "description": "Canonical note title. This controls the actual Notes note name. When title is provided, do not repeat the same text as the first Markdown heading unless you intentionally want a duplicated visible title.",
+        "type": "string"
+      },
+      "variables": {
+        "description": "Optional free-form text variables for template_markdown. Template placeholders like {title} or {summary} can use any key name.",
+        "json_schema": {
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  {
+    "description": "Launch or activate an app, bring its window to the front and maximize it. Returns fresh state.",
+    "name": "open_app",
+    "parameters": {
+      "name": {
+        "description": "English app name or bundle id (e.g. 'Calculator', 'com.google.Chrome').",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
+  {
+    "description": "Access the user's real macOS Photos library. 'catalog' lists albums/folders, 'search' searches media by album/date/query/favorite, 'get_album' fetches a single album by id, name, or path, 'get_media' fetches media metadata by id, 'export' exports media items to files, 'create_album' creates an album, 'add_to_album' adds media items to an album.",
+    "name": "photos_tool",
+    "parameters": {
+      "action": {
+        "description": "Action to perform.",
+        "enum": [
+          "catalog",
+          "search",
+          "get_album",
+          "get_media",
+          "export",
+          "create_album",
+          "add_to_album"
+        ],
+        "type": "string"
+      },
+      "album_id": {
+        "description": "Album id. Preferred over album_name when known.",
+        "type": "string"
+      },
+      "album_name": {
+        "description": "Exact album name.",
+        "type": "string"
+      },
+      "album_path": {
+        "description": "Album path from catalog, e.g. 'Trips/2026 Kyoto'.",
+        "type": "string"
+      },
+      "destination_dir": {
+        "description": "Export destination directory. Must be within allowed paths.",
+        "type": "string"
+      },
+      "end": {
+        "description": "Local ISO datetime upper bound for media date.",
+        "type": "string"
+      },
+      "favorite": {
+        "description": "Filter by favorite flag.",
+        "type": "boolean"
+      },
+      "folder_id": {
+        "description": "Photos folder id. Search scopes across albums inside that folder subtree.",
+        "type": "string"
+      },
+      "folder_path": {
+        "description": "Photos folder path from catalog, e.g. 'Trips/2026'.",
+        "type": "string"
+      },
+      "limit": {
+        "description": "Maximum number of search results to return.",
+        "type": "integer"
+      },
+      "media_ids": {
+        "description": "List of Photos media item ids. Required for get_media/export/add_to_album.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "parent_folder_id": {
+        "description": "Optional parent Photos folder id when creating an album.",
+        "type": "string"
+      },
+      "parent_folder_path": {
+        "description": "Optional parent Photos folder path when creating an album.",
+        "type": "string"
+      },
+      "query": {
+        "description": "Case-insensitive text query matched against media title, filename, description, and keywords.",
+        "type": "string"
+      },
+      "sort_by": {
+        "description": "Sort order for search results.",
+        "enum": [
+          "date_desc",
+          "date_asc",
+          "filename_asc"
+        ],
+        "type": "string"
+      },
+      "start": {
+        "description": "Local ISO datetime lower bound for media date.",
+        "type": "string"
+      },
+      "use_originals": {
+        "description": "When true, export original assets. Default true.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  {
+    "description": "Register a memory file to be auto-loaded at boot time. Pinned files appear as context on every session start, eliminating the need to search and read them each turn. Takes effect on next session reload. Max 8 files.",
+    "name": "pin_context",
+    "parameters": {
+      "path": {
+        "description": "Relative path under agent_os_dir (must start with memory/)",
+        "type": "string"
+      },
+      "reason": {
+        "description": "Why this file should be loaded at boot",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "reason"
+    ]
+  },
+  {
+    "description": "Press a key or key combination, e.g. 'Return', 'Escape', 'Tab', 'Down', 'Command+A', 'Command+Shift+G'. Returns fresh state.",
+    "name": "press_key",
+    "parameters": {
+      "key": {
+        "description": "Key or combination.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "key"
+    ]
+  },
+  {
+    "description": "Listen to an audio file using an independent audio sub-agent. It returns a verbatim transcript plus how it was said: tone, mood, attitude, pace, hesitation, background sounds, number of speakers. The sub-agent has NO access to our conversation context, so you MUST provide a complete and clear description in the 'context' parameter of who is likely speaking, what the conversation is about, and what to listen for. Supports OGG/Opus, MP3, WAV, M4A, AAC, FLAC, and AIFF.",
+    "name": "read_audio_by_subagent",
+    "parameters": {
+      "context": {
+        "description": "Complete instructions for the audio agent: speaker, situation, language expected, and what to pay attention to. Include all relevant context since the agent cannot see our conversation.",
+        "type": "string"
+      },
+      "path": {
+        "description": "Path to the audio file (relative to working directory or absolute).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "context"
+    ]
+  },
+  {
+    "description": "Read a memory markdown file or a session transcript (.jsonl, rendered one entry per line) with line numbers. Transcript entries are clipped to 1200 characters unless limit is 1, which returns that one entry in full.",
+    "name": "read_file",
+    "parameters": {
+      "limit": {
+        "description": "Maximum lines to read. Default 200.",
+        "type": "integer"
+      },
+      "offset": {
+        "description": "First line to read (1-indexed). Default 1.",
+        "type": "integer"
+      },
+      "path": {
+        "description": "Path relative to the agent directory.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ]
+  },
+  {
+    "description": "Read file content. By default returns text with line numbers. Set output_format='json' for structured output with metadata. Supports PDF files (text extraction) and Jupyter notebooks (.ipynb).",
+    "name": "read_file",
+    "parameters": {
+      "limit": {
+        "description": "Maximum number of lines to read. Defaults to 2000.",
+        "type": "integer"
+      },
+      "offset": {
+        "description": "Line number to start reading from (1-indexed). Defaults to 1.",
+        "type": "integer"
+      },
+      "output_format": {
+        "description": "Output format: 'text' (default) or 'json'.",
+        "enum": [
+          "text",
+          "json"
+        ],
+        "type": "string"
+      },
+      "path": {
+        "description": "The path to the file to read.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ]
+  },
+  {
+    "description": "Read an image file and return its contents for visual analysis. Supports PNG, JPEG, GIF, WebP, and BMP formats. The image will be processed so you can describe and analyze it.",
+    "name": "read_image",
+    "parameters": {
+      "path": {
+        "description": "Path to the image file (relative to working directory or absolute).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ]
+  },
+  {
+    "description": "Read an image file using an independent vision sub-agent. The sub-agent has NO access to our conversation context, so you MUST provide a complete and clear description in the 'context' parameter of what to look for or analyze in the image. Supports PNG, JPEG, GIF, WebP, and BMP formats.",
+    "name": "read_image_by_subagent",
+    "parameters": {
+      "context": {
+        "description": "Complete instructions for the vision agent describing what to analyze. Include all relevant context since the agent cannot see our conversation.",
+        "type": "string"
+      },
+      "path": {
+        "description": "Path to the image file (relative to working directory or absolute).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "context"
+    ]
+  },
+  {
+    "description": "Search past conversation transcripts and memory files for facts related to a question. A fast sub-agent greps memory/**/*.md, the daily state snapshots and session/brain/*/transcript.jsonl, then returns sourced facts with timestamps. It has NO access to the current conversation, so the question must be self-contained: name the person, the topic and any date hints. Use it when the user refers to past events, promises, numbers or 'last time' and neither the [Recall] block nor the loaded files already answer it.",
+    "name": "recall",
+    "parameters": {
+      "question": {
+        "description": "Self-contained question including names, topic and date hints when known, e.g. 'What did yufeng decide about the DSP homework deadline around 2026-11-05?'",
+        "type": "string"
+      }
+    },
+    "required": [
+      "question"
+    ]
+  },
+  {
+    "description": "Access the user's real macOS Reminders data. 'catalog' lists reminder lists, 'search' searches reminders, 'get' fetches one reminder by id, 'create' creates a reminder, 'update' updates a reminder by id, 'complete' marks a reminder complete/incomplete.",
+    "name": "reminders_tool",
+    "parameters": {
+      "action": {
+        "description": "Action to perform.",
+        "enum": [
+          "catalog",
+          "search",
+          "get",
+          "create",
+          "update",
+          "complete"
+        ],
+        "type": "string"
+      },
+      "clear": {
+        "description": "Update only: fields to remove from the reminder.",
+        "items": {
+          "enum": [
+            "early_reminder",
+            "recurrence",
+            "location",
+            "url",
+            "tags"
+          ],
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "completed": {
+        "description": "Whether the reminder is completed. Search filter or write value.",
+        "type": "boolean"
+      },
+      "due": {
+        "description": "Local ISO datetime, e.g. '2026-04-20T09:00', or a date like '2026-04-20' for an all-day reminder without a time.",
+        "type": "string"
+      },
+      "due_end": {
+        "description": "Upper bound for reminder due date when searching.",
+        "type": "string"
+      },
+      "due_start": {
+        "description": "Lower bound for reminder due date when searching.",
+        "type": "string"
+      },
+      "early_reminder": {
+        "description": "Extra notification before the due date: a positive amount and a unit (m, h, d, w, mo), e.g. '30m', '2h', '1d', '1w'. Needs a due date. The reminder stays on its due date; do not move 'due' earlier instead.",
+        "type": "string"
+      },
+      "flagged": {
+        "description": "Whether the reminder is flagged. Search filter or write value.",
+        "type": "boolean"
+      },
+      "images": {
+        "description": "Paths of image files to attach. Must be within allowed paths.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "limit": {
+        "description": "Maximum number of search results to return.",
+        "type": "integer"
+      },
+      "list_id": {
+        "description": "Reminder list id. Preferred over list_name when known.",
+        "type": "string"
+      },
+      "list_name": {
+        "description": "Exact reminder list name.",
+        "type": "string"
+      },
+      "list_path": {
+        "description": "Reminder list path from catalog, e.g. 'iCloud/Work'.",
+        "type": "string"
+      },
+      "location": {
+        "description": "Place that triggers the reminder when the user arrives or leaves.",
+        "json_schema": {
+          "properties": {
+            "latitude": {
+              "type": "number"
+            },
+            "longitude": {
+              "type": "number"
+            },
+            "radius_m": {
+              "description": "Default 100.",
+              "type": "number"
+            },
+            "title": {
+              "type": "string"
+            },
+            "trigger": {
+              "description": "Default arrive.",
+              "enum": [
+                "arrive",
+                "leave"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "latitude",
+            "longitude"
+          ]
+        },
+        "type": "object"
+      },
+      "notes": {
+        "description": "Reminder notes/body.",
+        "type": "string"
+      },
+      "priority": {
+        "description": "Reminder priority: 0 none, 1-4 high, 5 medium, 6-9 low.",
+        "type": "integer"
+      },
+      "priority_max": {
+        "description": "Optional maximum priority filter for search.",
+        "type": "integer"
+      },
+      "priority_min": {
+        "description": "Optional minimum priority filter for search.",
+        "type": "integer"
+      },
+      "query": {
+        "description": "Case-insensitive text query matched against title and notes.",
+        "type": "string"
+      },
+      "recurrence": {
+        "description": "Repeat rule. Needs a due date.",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly",
+          "yearly"
+        ],
+        "type": "string"
+      },
+      "recurrence_interval": {
+        "description": "Repeat every N units of 'recurrence'. Default 1.",
+        "type": "integer"
+      },
+      "reminder_id": {
+        "description": "Reminder id. Required for update/complete.",
+        "type": "string"
+      },
+      "sort_by": {
+        "description": "Sort order for search results.",
+        "enum": [
+          "due_asc",
+          "due_desc",
+          "title_asc"
+        ],
+        "type": "string"
+      },
+      "subtasks": {
+        "description": "Titles of subtasks to add under the reminder.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "tags": {
+        "description": "Tags without '#' or spaces. Replaces the reminder's existing tags.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": {
+        "description": "Reminder title. Required for create.",
+        "type": "string"
+      },
+      "urgent": {
+        "description": "When true, the reminder rings as an alarm on the user's iPhone at the due time until dismissed. Needs a due date with a time.",
+        "type": "boolean"
+      },
+      "url": {
+        "description": "URL attached to the reminder, including the scheme.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  {
+    "description": "Report an obstacle that prevents progress and return control to the caller. Use this when you cannot find a target after 2-3 attempts, encounter an unexpected state, or need different instructions. The caller may provide corrected instructions and resume this session.",
+    "name": "report_problem",
+    "parameters": {
+      "problem": {
+        "description": "What went wrong and what you tried.",
+        "type": "string"
+      },
+      "report": {
+        "description": "Detailed context for the caller.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "problem"
+    ]
+  },
+  {
+    "description": "Schedule future wake-up turns. Use 'batch_add' to create one or more reminders in one call, 'list' to see pending scheduled actions, and 'batch_remove' to cancel one or more pending actions in one call. Mutating actions are batch-only and should be called at most once per turn unless the previous call failed. The list action is read-only; do not repeat the same list call in consecutive tool rounds. System heartbeats cannot be removed.",
+    "name": "schedule_action",
+    "parameters": {
+      "action": {
+        "description": "Action to perform: 'batch_add', 'list', or 'batch_remove'.",
+        "enum": [
+          "batch_add",
+          "list",
+          "batch_remove"
+        ],
+        "type": "string"
+      },
+      "adds": {
+        "description": "Schedule items for action='batch_add' (max 12). Use a one-item array even for a single reminder.",
+        "json_schema": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "description": "Why this wake-up is needed.",
+                "type": "string"
+              },
+              "trigger_spec": {
+                "description": "Local ISO datetime, e.g. '2026-02-22T09:00'.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "trigger_spec"
+            ],
+            "type": "object"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "pending_ids": {
+        "description": "Pending filenames to remove for action='batch_remove' (max 12). Get these from the 'list' action.",
+        "json_schema": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "type": "array"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  {
+    "description": "Take a screenshot of the current screen and return it for visual analysis. Use this to see what is currently displayed on the desktop. Optionally crop to a specific region for better detail on small UI areas.",
+    "name": "screenshot",
+    "parameters": {
+      "region": {
+        "description": "Optional crop region [x, y, width, height] in logical pixels. Omit to capture the full screen.",
+        "json_schema": {
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "type": "array"
+      }
+    },
+    "required": []
+  },
+  {
+    "description": "Take a screenshot and delegate visual analysis to a vision sub-agent. The sub-agent has NO access to our conversation context, so the 'context' parameter must completely describe what to look for or analyze on screen. If you ask the sub-agent to locate a specific visual element (e.g. 'find the QR code on screen'), it may crop and save that region as a file, returning the file path along with a text description.",
+    "name": "screenshot_by_subagent",
+    "parameters": {
+      "context": {
+        "description": "Complete instructions for the vision sub-agent. Describe what to look for, what to analyze, or what information to extract from the current screen. Include all relevant context since the sub-agent cannot see our conversation.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "context"
+    ]
+  },
+  {
+    "description": "Move the mouse over an element (index) or point (x, y) and scroll the wheel. Returns fresh state.",
+    "name": "scroll",
+    "parameters": {
+      "amount": {
+        "description": "Wheel lines to scroll (default 3).",
+        "type": "integer"
+      },
+      "direction": {
+        "description": "Scroll direction.",
+        "enum": [
+          "up",
+          "down",
+          "left",
+          "right"
+        ],
+        "type": "string"
+      },
+      "index": {
+        "description": "Element index from the MOST RECENT state. Requires state.",
+        "type": "integer"
+      },
+      "state": {
+        "description": "Number of the state the index was read from (the 'State N' line). Required with index; must be the most recent state.",
+        "type": "integer"
+      },
+      "x": {
+        "description": "Screen X in points (same space as the [x,y,w,h] bboxes).",
+        "type": "integer"
+      },
+      "y": {
+        "description": "Screen Y in points (same space as the [x,y,w,h] bboxes).",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "direction"
+    ]
+  },
+  {
+    "description": "Send a message to a channel. This is the ONLY way to deliver messages to users. Text output without this tool is inner thoughts visible only on the operator console.",
+    "name": "send_message",
+    "parameters": {
+      "attachments": {
+        "description": "File paths to attach to the message.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "body": {
+        "description": "Message text content.",
+        "type": "string"
+      },
+      "channel": {
+        "description": "Target channel name (e.g. 'cli', 'gmail', 'discord').",
+        "type": "string"
+      },
+      "reply_to_message": {
+        "description": "Message ID to reply to (Discord only). Creates a reply reference to a specific message.",
+        "type": "string"
+      },
+      "subject": {
+        "description": "Email subject (Gmail only). Omit when replying to keep the original subject.",
+        "type": "string"
+      },
+      "to": {
+        "description": "Recipient person name. Omit ONLY when replying to the person who just messaged you on the same channel. Required when no one messaged you (scheduled wake-ups), sending to a different channel, or targeting a Discord guild channel (use '#channel @ guild' format).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "channel",
+      "body"
+    ]
+  },
+  {
+    "description": "Switch the keyboard input source. The current source id is shown in every state. Returns fresh state.",
+    "name": "set_input_source",
+    "parameters": {
+      "source_id": {
+        "description": "Input source id, e.g. 'com.apple.keylayout.ABC'.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "source_id"
+    ]
+  },
+  {
+    "description": "Start a background shell task and return immediately. Use this only when you can continue without the command output in this turn. The final result is delivered later as a [shell_task, from system] message. If the command later requires user action, the user may be prompted locally.",
+    "name": "shell_task",
+    "parameters": {
+      "command": {
+        "description": "The shell command to run in the background. Use execute_shell instead when you need the output in this turn.",
+        "type": "string"
+      },
+      "timeout": {
+        "description": "Timeout in seconds for the background command. Clamped to at least the configured default; cannot lower it.",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "command"
+    ]
+  },
+  {
+    "description": "Type text at the current keyboard focus with real key events. Click the field first; press Command+A before typing to replace existing content. Newlines are sent as Return. Returns fresh state.",
+    "name": "type_text",
+    "parameters": {
+      "text": {
+        "description": "Text to type.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ]
+  },
+  {
+    "description": "Remove a file from boot-time auto-loading.",
+    "name": "unpin_context",
+    "parameters": {
+      "path": {
+        "description": "Relative path to unpin",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ]
+  },
+  {
+    "description": "Cache a sender-to-name mapping for future recognition. Call this after identifying an unknown sender via memory_search.",
+    "name": "update_contact_mapping",
+    "parameters": {
+      "channel": {
+        "description": "Channel name (e.g. 'gmail', 'discord').",
+        "type": "string"
+      },
+      "name": {
+        "description": "Resolved person name from memory.",
+        "type": "string"
+      },
+      "sender_key": {
+        "description": "Sender identifier on that channel (email address, display name, etc.).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "channel",
+      "sender_key",
+      "name"
+    ]
+  },
+  {
+    "description": "Fetch a specific public URL and extract information using a prompt. The content is processed by a secondary model that answers your prompt based on the page content. Results are concise summaries, not raw HTML. Use this for docs, articles, API responses, and public pages.",
+    "name": "web_fetch",
+    "parameters": {
+      "max_chars": {
+        "description": "Optional maximum number of characters to return.",
+        "json_schema": {
+          "minimum": 200
+        },
+        "type": "integer"
+      },
+      "prompt": {
+        "description": "What information to extract from the page content.",
+        "type": "string"
+      },
+      "url": {
+        "description": "Public http or https URL to fetch.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "url",
+      "prompt"
+    ]
+  },
+  {
+    "description": "Search the public web for current or external facts. Use this for latest/current information, official docs, prices, schedules, policies, OAuth/auth flows, and third-party product behavior.",
+    "name": "web_search",
+    "parameters": {
+      "include_domains": {
+        "description": "Optional domains to restrict the search to.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "max_results": {
+        "description": "Maximum number of search results to return.",
+        "type": "integer"
+      },
+      "query": {
+        "description": "Search query describing the fact or source you need.",
+        "type": "string"
+      },
+      "time_range": {
+        "description": "Optional recency filter for fresher results.",
+        "enum": [
+          "day",
+          "week",
+          "month",
+          "year"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "query"
+    ]
+  },
+  {
+    "description": "Delegate a multi-step task to an autonomous worker subagent. The worker runs with its own independent context window and can use all available tools except worker itself, including a synchronous gui_task for browser or desktop work it cannot finish over HTTP or CLI. Write the prompt as a self-contained task description -- the worker has NO access to the current conversation context. Include all necessary details, file paths, and success criteria.\n\nAsynchronous: returns immediately with [WORKER DISPATCHED]. The result is delivered later as a [worker, from system] message; continue the conversation while waiting. [WORKER BUSY] means the concurrency cap is reached -- wait for a running worker's result before dispatching more. Use worker_append / worker_cancel with the dispatched label to update or stop a running worker instead of dispatching a duplicate.",
+    "name": "worker",
+    "parameters": {
+      "context_files": {
+        "description": "Optional file paths to read and inject as context.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "description": {
+        "description": "3-5 word summary shown in logs.",
+        "type": "string"
+      },
+      "max_turns": {
+        "description": "Optional override for max agentic loop iterations.",
+        "type": "integer"
+      },
+      "prompt": {
+        "description": "Complete task description for the worker subagent.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "prompt",
+      "description"
+    ]
+  },
+  {
+    "description": "Send new or corrected information to a running worker subagent. The worker sees it as an [Update from dispatcher] message before its next step; use this instead of dispatching a duplicate task.",
+    "name": "worker_append",
+    "parameters": {
+      "message": {
+        "description": "Self-contained update: what changed and what to do now.",
+        "type": "string"
+      },
+      "worker": {
+        "description": "Worker label from [WORKER DISPATCHED], e.g. worker-3.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "worker",
+      "message"
+    ]
+  },
+  {
+    "description": "Stop a running worker subagent. It finishes the tool call in progress, skips the rest, and reports what was done as a [worker, from system] message marked [WORKER CANCELLED].",
+    "name": "worker_cancel",
+    "parameters": {
+      "worker": {
+        "description": "Worker label from [WORKER DISPATCHED], e.g. worker-3.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "worker"
+    ]
+  },
+  {
+    "description": "Append one reusable lesson to the shared worker notes (injected into every future worker task). Name the target (site, tool, app) and say what worked or failed and why. One or two lines.",
+    "name": "worker_note",
+    "parameters": {
+      "text": {
+        "description": "The note text.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ]
+  },
+  {
+    "description": "Create a file or write to an existing empty file. Fails if target file already has content.",
+    "name": "write_file",
+    "parameters": {
+      "content": {
+        "description": "The content to write to the file.",
+        "type": "string"
+      },
+      "path": {
+        "description": "The path to the file to write.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "content"
+    ]
+  }
+]

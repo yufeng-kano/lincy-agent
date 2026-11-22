@@ -6,13 +6,11 @@ const route = useRoute()
 interface NavItem {
   name: string
   path: string
-  enabled: boolean
 }
 
 const navItems: NavItem[] = [
-  { name: 'Monitor', path: '/monitor', enabled: true },
-  { name: 'Agent', path: '/chat', enabled: true },
-  { name: 'Settings', path: '/settings', enabled: false },
+  { name: 'Monitor', path: '/monitor' },
+  { name: 'Agent', path: '/chat' },
 ]
 </script>
 
@@ -22,48 +20,34 @@ const navItems: NavItem[] = [
       <span class="text-lg font-semibold text-[#111827] tracking-tight">Lincy</span>
     </div>
     <nav class="flex-1 px-3 space-y-0.5">
-      <template v-for="item in navItems" :key="item.path">
-        <router-link
-          v-if="item.enabled"
-          :to="item.path"
-          class="flex items-center px-3 py-2 rounded text-sm transition-colors"
-          :class="route.path.startsWith(item.path)
-            ? 'text-[#111827] font-semibold bg-[#F3F4F6]'
-            : 'text-[#6B7280] hover:text-[#111827] hover:bg-[#F9FAFB]'"
-        >
-          {{ item.name }}
-        </router-link>
-        <div
-          v-else
-          class="flex items-center px-3 py-2 text-sm text-[#D1D5DB] cursor-default"
-        >
-          {{ item.name }}
-        </div>
-      </template>
+      <router-link
+        v-for="item in navItems"
+        :key="item.path"
+        :to="item.path"
+        class="flex items-center px-3 py-2 rounded text-sm transition-colors"
+        :class="route.path.startsWith(item.path)
+          ? 'text-[#111827] font-semibold bg-[#F3F4F6]'
+          : 'text-[#6B7280] hover:text-[#111827] hover:bg-[#F9FAFB]'"
+      >
+        {{ item.name }}
+      </router-link>
     </nav>
   </aside>
   <nav
     class="fixed bottom-0 left-0 right-0 z-20 border-t border-[#E5E7EB] bg-white px-2 py-2 md:hidden"
   >
     <div class="grid grid-cols-4 gap-1">
-      <template v-for="item in navItems" :key="`mobile-${item.path}`">
-        <router-link
-          v-if="item.enabled"
-          :to="item.path"
-          class="flex items-center justify-center rounded px-2 py-2 text-xs transition-colors"
-          :class="route.path.startsWith(item.path)
-            ? 'text-[#111827] font-semibold bg-[#F3F4F6]'
-            : 'text-[#6B7280]'"
-        >
-          {{ item.name }}
-        </router-link>
-        <div
-          v-else
-          class="flex items-center justify-center rounded px-2 py-2 text-xs text-[#D1D5DB] cursor-default"
-        >
-          {{ item.name }}
-        </div>
-      </template>
+      <router-link
+        v-for="item in navItems"
+        :key="`mobile-${item.path}`"
+        :to="item.path"
+        class="flex items-center justify-center rounded px-2 py-2 text-xs transition-colors"
+        :class="route.path.startsWith(item.path)
+          ? 'text-[#111827] font-semibold bg-[#F3F4F6]'
+          : 'text-[#6B7280]'"
+      >
+        {{ item.name }}
+      </router-link>
     </div>
   </nav>
 </template>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -602,6 +603,41 @@ class TestDiscordAdapterIngest:
         creates = [e for e in history.read_events("123") if e["event_type"] == "message_create"]
         assert [e["message_id"] for e in creates] == ["100", "200"]
 
+    async def test_backfill_skips_stored_messages_behind_an_old_cursor(self, tmp_path):
+        # cursors.json written by older code can point behind stored messages.
+        _, _, history = _make_adapter(tmp_path)
+        _register_all_channel(history, review_interval_seconds=60)
+        history.append_message_create(channel_id="123", event=_guild_event("100", "u1", "first"))
+        history.append_message_create(channel_id="123", event=_guild_event("200", "u1", "second"))
+        cursors_path = history.base_dir / "cursors.json"
+        cursors = json.loads(cursors_path.read_text(encoding="utf-8"))
+        cursors["123"]["last_seen_message_id"] = "100"
+        cursors_path.write_text(json.dumps(cursors), encoding="utf-8")
+
+        adapter, _, history = _make_adapter(tmp_path)
+        adapter._agent = _FakeAgent()
+        adapter._self_user_id = "999"
+        guild = _FakeGuild(7, "MyGuild")
+        channel = _FakeInboundChannel(123, "general", guild)
+        author = _FakeUser(id=1, name="u1")
+        server_messages = [
+            _FakeMessage(message_id=200, channel=channel, author=author, content="second"),
+            _FakeMessage(message_id=300, channel=channel, author=author, content="third"),
+        ]
+
+        async def history_fn(*, after, limit):
+            for msg in server_messages:
+                if msg.id > after.id:
+                    yield msg
+
+        channel.history = history_fn
+        adapter._client = SimpleNamespace(get_channel=lambda cid: channel if cid == 123 else None)
+
+        await adapter._backfill_missed_messages()
+
+        creates = [e for e in history.read_events("123") if e["event_type"] == "message_create"]
+        assert [e["message_id"] for e in creates] == ["100", "200", "300"]
+
     async def test_periodic_review_waits_for_own_user_id(self, tmp_path):
         adapter, _, history = _make_adapter(tmp_path)
         adapter._agent = _FakeAgent()
@@ -828,6 +864,19 @@ class TestDiscordListenFilters:
         assert history.read_events("123") == []
         assert ch.history_calls == 0
         assert "123" not in adapter._mention_buffers
+
+    async def test_unknown_stored_filter_value_acts_as_mention_only(self, tmp_path):
+        # e.g. the retired from_contacts value in an old channel_registry.json
+        adapter, history = self._adapter(tmp_path)
+        self._register(history, "from_contacts")
+        ch = _FakeInboundChannel(123, "general", _FakeGuild(7, "MyGuild"))
+
+        await adapter._handle_message(_FakeMessage(message_id=10, channel=ch, author=_BOB, content="chatter"))
+        await adapter._handle_message(
+            _FakeMessage(message_id=11, channel=ch, author=_ALICE, content="@agent hi", mentions=[_SELF])
+        )
+
+        assert _creates(history, "123") == ["11"]
 
     async def test_edits_follow_the_channel_filter(self, tmp_path):
         adapter, history = self._adapter(tmp_path, ignore_users=["666"])
@@ -1261,6 +1310,66 @@ class TestDiscordPresence:
         assert inbound.metadata["is_dm"] is True
         assert inbound.metadata["reply_to"] == "42"
         assert "lost message" in inbound.content
+
+    @staticmethod
+    def _seed_dm_channel(history, count):
+        history.upsert_channel(
+            channel_id="1",
+            guild_id=None,
+            guild_name=None,
+            channel_name="dm",
+            alias="Alice",
+            filter_mode="all",
+            source="dm",
+            extra={"dm_peer_user_id": "42"},
+        )
+        for i in range(1, count + 1):
+            history.append_message_create(
+                channel_id="1",
+                event={
+                    "event_time": "2026-03-01T10:00:00+00:00",
+                    "message_id": f"m{i}",
+                    "message_time": "2026-03-01T10:00:00+00:00",
+                    "author_id": "42",
+                    "author_name": "alice",
+                    "author_display_name": "Alice",
+                    "raw_content": f"old message {i}",
+                    "embeds": [],
+                    "stickers": [],
+                    "attachments": [],
+                    "normalized_text": f"old message {i}",
+                    "reply_to_message_id": None,
+                    "reply_to_author_id": None,
+                    "reply_to_author_name": None,
+                    "reply_to_preview_text": None,
+                },
+            )
+
+    async def test_catchup_without_review_position_sets_baseline_instead_of_replaying(self, tmp_path):
+        adapter, _, history = _make_adapter(tmp_path)
+        adapter._agent = _FakeAgent()
+        adapter._self_user_id = "999"
+        self._seed_dm_channel(history, 1)
+
+        adapter._catchup_unreviewed_dm_events()
+
+        assert adapter._agent.enqueued == []
+        assert history.get_cursor("1")["last_reviewed_seq"] == 1
+
+    async def test_catchup_after_lost_cursors_file_does_not_replay_history(self, tmp_path):
+        _, _, history = _make_adapter(tmp_path)
+        self._seed_dm_channel(history, 30)
+        history.mark_reviewed("1", seq=30)
+        # cursors.json is rewritten in place; a crash mid-write leaves it
+        # empty and it then loads as {}.
+        (history.base_dir / "cursors.json").write_text("", encoding="utf-8")
+
+        adapter, _, history = _make_adapter(tmp_path)
+        adapter._agent = _FakeAgent()
+        adapter._self_user_id = "999"
+        adapter._catchup_unreviewed_dm_events()
+
+        assert adapter._agent.enqueued == []
 
 
 @pytest.mark.asyncio

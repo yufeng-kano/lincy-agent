@@ -669,3 +669,49 @@ def test_failover_errors_when_no_candidate_supports_audio():
     with pytest.raises(RuntimeError, match="No audio-capable LLM"):
         client.chat(messages)
     assert no_audio.chat_calls == 0
+
+
+def test_failover_key_and_served_origin_never_contain_the_api_key():
+    secret = "sk-ant-api03-THIS-IS-A-SECRET-0123456789"
+    primary_cfg = AnthropicConfig(provider="anthropic", model="claude-opus-4-6", api_key=secret)
+    other_cfg = AnthropicConfig(provider="anthropic", model="claude-opus-4-6", api_key=secret + "-other")
+    key = llm_failover_key(primary_cfg)
+    # Cooldowns are per credential bucket, so different keys must still differ.
+    assert key != llm_failover_key(other_cfg)
+
+    primary = _StubClient(tool_effects=[_make_429()])
+    fallback = _StubClient(tool_effects=[LLMResponse(content="ok", tool_calls=[])])
+    chain = with_llm_failover(
+        [
+            FailoverCandidate(key=llm_failover_key(other_cfg), label="p", client=primary, model="a"),
+            FailoverCandidate(key=key, label="f", client=fallback, model="b"),
+        ],
+        cooldown_seconds=1800,
+        label="brain",
+    )
+    result = chain.chat_with_tools([Message(role="user", content="hi")], [])
+    stored = Message(role="assistant", content="ok", reasoning_origin=result.served_by)
+
+    for text in (key, result.served_by, stored.model_dump_json()):
+        assert "THIS-IS-A-SECRET" not in text
+
+
+def test_origin_stamped_with_a_raw_key_by_older_code_is_stripped_once():
+    # Origins written before the key was digested no longer match the
+    # candidate, so those messages lose their thinking signatures on replay.
+    primary = _StubClient(tool_effects=[LLMResponse(content="ok", tool_calls=[])])
+    cfg = AnthropicConfig(provider="anthropic", model="claude-opus-4-6", api_key="k")
+    chain = with_llm_failover(
+        [
+            FailoverCandidate(key=llm_failover_key(cfg), label="p", client=primary, model="a"),
+            FailoverCandidate(key="other", label="f", client=_StubClient(), model="b"),
+        ],
+        cooldown_seconds=1800,
+        label="brain",
+    )
+    old_origin = '{"api_key":"k","api_key_env":null,"base_url":"https://api.anthropic.com","provider":"anthropic"}#a'
+    messages = [Message(role="user", content="hi"), _signed_assistant(old_origin, "old-blob")]
+
+    chain.chat_with_tools(messages, [])
+
+    assert primary.seen_messages[0][1].reasoning_details is None
