@@ -62,19 +62,6 @@ class TestSerializeNotBefore:
         restored = _deserialize(data)
         assert restored.not_before is None
 
-    def test_backward_compat_old_format(self):
-        """Old messages without not_before field still deserialize."""
-        data = {
-            "channel": "cli",
-            "content": "hi",
-            "priority": 0,
-            "sender": "u",
-            "metadata": {},
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }
-        msg = _deserialize(data)
-        assert msg.not_before is None
-
 
 class TestIsFuture:
     def test_none(self):

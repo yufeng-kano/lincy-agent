@@ -6,7 +6,6 @@ import logging
 import random
 import re
 from datetime import datetime, timedelta
-from typing import Callable
 
 from ..core.schema import is_in_quiet_hours, next_quiet_end
 from ..timezone_utils import get_tz, localise as tz_localise, now as tz_now
@@ -87,7 +86,6 @@ def schedule_pre_sleep_sync(
     *,
     queue,
     was_deferred: bool,
-    now: Callable[[], datetime] = tz_now,
 ) -> None:
     """Replace the pending pre-sleep sync only when quiet-hours deferral occurred."""
     for filepath, message in queue.scan_pending(channel="system"):
@@ -96,6 +94,6 @@ def schedule_pre_sleep_sync(
             break
     if not was_deferred:
         return
-    sync_time = now() + timedelta(minutes=30)
+    sync_time = tz_now() + timedelta(minutes=30)
     queue.put(make_pre_sleep_sync_message(not_before=sync_time))
     logger.info("Scheduled pre-sleep sync at %s", sync_time.isoformat())

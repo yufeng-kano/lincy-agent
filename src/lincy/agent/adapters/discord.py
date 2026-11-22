@@ -515,24 +515,14 @@ class DiscordAdapter:
             uid_int = int(user_id)
         except (TypeError, ValueError):
             return None
-        user = None
-        get_user = getattr(client, "get_user", None)
-        if callable(get_user):
-            user = get_user(uid_int)
+        user = client.get_user(uid_int)
         if user is None:
-            fetch_user = getattr(client, "fetch_user", None)
-            if callable(fetch_user):
-                try:
-                    user = await fetch_user(uid_int)
-                except Exception:
-                    logger.debug("Discord fetch_user failed for %s", user_id, exc_info=True)
-        if user is None:
-            return None
-        create_dm = getattr(user, "create_dm", None)
-        if callable(create_dm):
-            return await create_dm()
-        dm_channel = getattr(user, "dm_channel", None)
-        return dm_channel
+            try:
+                user = await client.fetch_user(uid_int)
+            except Exception:
+                logger.debug("Discord fetch_user failed for %s", user_id, exc_info=True)
+                return None
+        return await user.create_dm()
 
     def _build_reply_reference(
         self,
