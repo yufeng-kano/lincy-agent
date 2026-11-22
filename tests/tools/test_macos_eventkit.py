@@ -25,6 +25,7 @@ def _bridge(tmp_path: Path, *, timeout_seconds: float = 5) -> MacOSAppBridge:
         timeout_seconds=timeout_seconds,
         max_search_results=10,
         photos_export_dir="tmp/photos-exports",
+        mail_export_dir="tmp/mail-attachments",
     )
 
 
@@ -211,16 +212,6 @@ def test_open_store_refuses_without_full_access(monkeypatch: pytest.MonkeyPatch)
     assert "Privacy & Security > Calendars" in problems[0]
     assert "Privacy & Security > Reminders" in problems[1]
     assert "Full Disk Access" in problems[2]
-
-
-def test_find_reminder_accepts_jxa_url_form():
-    reminder = EventKit.EKReminder.reminderWithEventStore_(EventKit.EKEventStore.alloc().init())
-    asked: list[str] = []
-    store = SimpleNamespace(calendarItemWithIdentifier_=lambda ident: asked.append(ident) or reminder)
-
-    assert reminders_module._find_reminder(store, "x-apple-reminder://ABC-1") is reminder
-    assert reminders_module._find_reminder(store, "ABC-1") is reminder
-    assert asked == ["ABC-1", "ABC-1"]
 
 
 def test_find_reminder_ignores_non_reminder_items():

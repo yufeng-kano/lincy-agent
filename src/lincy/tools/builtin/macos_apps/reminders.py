@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ....llm.schema import ToolDefinition, ToolParameter
 from ...security import resolve_allowed_path
 from .eventkit import (
+    calendar_path,
     components_to_iso,
     components_to_nsdate,
     date_to_components,
@@ -28,12 +29,7 @@ from .eventkit import (
 )
 from .reminderkit import image_size, parse_early_reminder, write_private_fields
 from .reminders_db import ReminderExtras, read_extras, read_flags
-from .runtime import (
-    _datetime_in_app_tz,
-    _error,
-    _json_output,
-    _parse_local_datetime,
-)
+from .runtime import _error, _json_output, _parse_local_datetime
 
 REMINDERS_TOOL_DEFINITION = ToolDefinition(
     name="reminders_tool",
@@ -190,7 +186,6 @@ REMINDERS_TOOL_DEFINITION = ToolDefinition(
     required=["action"],
 )
 
-_REMINDER_URL_PREFIX = "x-apple-reminder://"
 _CLEARABLE_FIELDS = ("early_reminder", "recurrence", "location", "url", "tags")
 _RECURRENCE_FREQUENCIES = {
     "daily": EventKit.EKRecurrenceFrequencyDaily,
@@ -215,10 +210,6 @@ class ReminderLocation(BaseModel):
     longitude: float = Field(ge=-180, le=180)
     radius_m: float = Field(default=100, gt=0)
     trigger: Literal["arrive", "leave"] = "arrive"
-
-
-def _list_path(calendar: Any) -> str:
-    return f"{calendar.source().title()}/{calendar.title()}"
 
 
 def _location_row(reminder: Any) -> dict[str, Any] | None:
@@ -254,7 +245,7 @@ def _reminder_row(reminder: Any, flagged: bool | None, extras: ReminderExtras | 
         "flagged": flagged,
         "list_id": calendar.calendarIdentifier(),
         "list_name": calendar.title(),
-        "list_path": _list_path(calendar),
+        "list_path": calendar_path(calendar),
     }
     # The remaining fields are rare, so a row only carries the ones that are
     # set; search returns many rows and every key costs prompt tokens.
@@ -291,7 +282,7 @@ def _find_list(
             if calendar.calendarIdentifier() == list_id:
                 return calendar
         elif list_path:
-            if _list_path(calendar) == list_path:
+            if calendar_path(calendar) == list_path:
                 return calendar
         elif calendar.title() == list_name:
             return calendar
@@ -299,8 +290,7 @@ def _find_list(
 
 
 def _find_reminder(store: Any, reminder_id: str) -> Any:
-    # Older tool output and the agent's memory carry the JXA form of the id.
-    item = store.calendarItemWithIdentifier_(reminder_id.removeprefix(_REMINDER_URL_PREFIX))
+    item = store.calendarItemWithIdentifier_(reminder_id)
     return item if isinstance(item, EventKit.EKReminder) else None
 
 
@@ -310,7 +300,7 @@ def _set_due(reminder: Any, due: datetime | date) -> None:
     timed = isinstance(due, datetime)
     components = datetime_to_components(due) if timed else date_to_components(due)
     reminder.setDueDateComponents_(components)
-    # A JXA dueDate write also produced one absolute alarm at the due time; that
+    # Reminders.app pairs a due time with one absolute alarm at that time; that
     # alarm is what makes Reminders notify, so move it along with the due date.
     # Other alarms (relative "1 day early", location, custom times) are the
     # user's and stay.
@@ -534,7 +524,7 @@ class MacOSAppBridge:
                         "id": calendar.calendarIdentifier(),
                         "name": calendar.title(),
                         "account": source.title(),
-                        "path": _list_path(calendar),
+                        "path": calendar_path(calendar),
                     }
                 )
         return {"ok": True, "accounts": list(accounts.values()), "count": len(calendars)}
@@ -556,8 +546,8 @@ class MacOSAppBridge:
         limit: int | None,
     ) -> dict[str, Any]:
         """Search reminders."""
-        start = _datetime_in_app_tz(_parse_local_datetime(due_start, field_name="due_start")) if due_start else None
-        end = _datetime_in_app_tz(_parse_local_datetime(due_end, field_name="due_end")) if due_end else None
+        start = _parse_local_datetime(due_start, field_name="due_start") if due_start else None
+        end = _parse_local_datetime(due_end, field_name="due_end") if due_end else None
         with open_store(EventKit.EKEntityTypeReminder) as store:
             calendars = None
             if list_id or list_name or list_path:
@@ -616,7 +606,7 @@ class MacOSAppBridge:
             # Reminders without a due date go last in both directions.
             dated = sorted((item for item in results if item[0]), key=lambda item: item[0], reverse=sort_by == "due_desc")
             results = dated + [item for item in results if not item[0]]
-        limit = max(1, min(limit or self._max_search_results, self._max_search_results))
+        limit = self._search_limit(limit)
         truncated = len(results) > limit
         rows = [row for _, row in results[:limit]]
         return {

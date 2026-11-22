@@ -12,7 +12,7 @@ from Foundation import NSURL
 
 from ....llm.schema import ToolDefinition, ToolParameter
 from ....timezone_utils import now
-from .eventkit import nsdate_to_iso, open_store, save_error, to_nsdate
+from .eventkit import calendar_path, nsdate_to_iso, open_store, save_error, to_nsdate
 from .runtime import (
     _datetime_in_app_tz,
     _datetime_to_app_iso,
@@ -104,12 +104,8 @@ CALENDAR_TOOL_DEFINITION = ToolDefinition(
     required=["action"],
 )
 
-def _calendar_path(calendar: Any) -> str:
-    return f"{calendar.source().title()}/{calendar.title()}"
-
-
 def _color_rgb(calendar: Any) -> list[float] | None:
-    """Return the calendar color as [r, g, b] in 0..1, the shape JXA reported."""
+    """Return the calendar color as [r, g, b] in 0..1."""
     color = calendar.color()
     if color is None:
         return None
@@ -121,7 +117,6 @@ def _event_row(event: Any) -> dict[str, Any]:
     calendar = event.calendar()
     url = event.URL()
     return {
-        # The local item id is what JXA reported as uid, so stored uids keep working.
         "uid": event.calendarItemIdentifier(),
         "title": event.title(),
         "start": nsdate_to_iso(event.startDate()),
@@ -129,7 +124,7 @@ def _event_row(event: Any) -> dict[str, Any]:
         "location": event.location(),
         "notes": event.notes(),
         "calendar": calendar.title(),
-        "calendar_path": _calendar_path(calendar),
+        "calendar_path": calendar_path(calendar),
         "all_day": bool(event.isAllDay()),
         "url": url.absoluteString() if url else None,
         "recurring": bool(event.hasRecurrenceRules()),
@@ -141,7 +136,7 @@ def _matching_calendars(store: Any, name: str) -> list[Any]:
     matches = [
         calendar
         for calendar in store.calendarsForEntityType_(EventKit.EKEntityTypeEvent)
-        if name in (calendar.title(), _calendar_path(calendar))
+        if name in (calendar.title(), calendar_path(calendar))
     ]
     if not matches:
         raise ValueError(f"calendar not found: {name}")
@@ -161,13 +156,13 @@ def _find_event(store: Any, event_uid: str, calendar: str | None) -> Any:
     item = store.calendarItemWithIdentifier_(event_uid)
     if not isinstance(item, EventKit.EKEvent):
         return None
-    if calendar is not None and calendar not in (item.calendar().title(), _calendar_path(item.calendar())):
+    if calendar is not None and calendar not in (item.calendar().title(), calendar_path(item.calendar())):
         return None
     return item
 
 
 def _all_day_end(start: datetime, end: datetime) -> datetime:
-    """Read an all-day end at midnight as exclusive, as Calendar.app scripting did.
+    """Read an all-day end at midnight as exclusive.
 
     EventKit treats it as one more whole day, so 'Oct 31 00:00 -> Nov 1 00:00'
     would become a two-day event.
@@ -210,11 +205,9 @@ class MacOSAppBridge:
                 {
                     "id": calendar.calendarIdentifier(),
                     "name": calendar.title(),
-                    "path": _calendar_path(calendar),
+                    "path": calendar_path(calendar),
                     "source": calendar.source().title(),
                     "writable": bool(calendar.allowsContentModifications()),
-                    # EventKit does not expose the calendar description.
-                    "description": None,
                     "color": _color_rgb(calendar),
                 }
                 for calendar in store.calendarsForEntityType_(EventKit.EKEntityTypeEvent)
@@ -234,8 +227,8 @@ class MacOSAppBridge:
         limit: int | None,
     ) -> dict[str, Any]:
         """Search calendar events (recurring events appear as occurrences)."""
-        start_dt = _datetime_in_app_tz(_parse_local_datetime(start, field_name="start")) if start else None
-        end_dt = _datetime_in_app_tz(_parse_local_datetime(end, field_name="end")) if end else None
+        start_dt = _parse_local_datetime(start, field_name="start") if start else None
+        end_dt = _parse_local_datetime(end, field_name="end") if end else None
         # EventKit needs a bounded range; fill a missing side with the widest
         # span it will honor.
         if start_dt is None and end_dt is None:
@@ -256,7 +249,7 @@ class MacOSAppBridge:
                 if needle and needle not in f"{row['title'] or ''}\n{row['location'] or ''}\n{row['notes'] or ''}".lower():
                     continue
                 results.append(row)
-        limit = max(1, min(limit or self._max_search_results, self._max_search_results))
+        limit = self._search_limit(limit)
         truncated = len(results) > limit
         results = results[:limit]
         return {
@@ -285,7 +278,7 @@ class MacOSAppBridge:
         end_dt = _parse_local_datetime(end, field_name="end")
         start_ns = to_nsdate(start_dt)
         end_ns = to_nsdate(end_dt)
-        limit = max(1, min(limit or self._max_search_results, self._max_search_results))
+        limit = self._search_limit(limit)
         results = []
         with open_store(EventKit.EKEntityTypeEvent) as store:
             events = _events_in_range(store, start_dt, end_dt, _selected_calendars(store, calendar, calendars))
@@ -340,7 +333,7 @@ class MacOSAppBridge:
             if len(writable) != 1:
                 # Several accounts can share a calendar name (e.g. iCloud and Google
                 # both have one); writing into a guessed one is worse than asking.
-                paths = ", ".join(_calendar_path(match) for match in matches)
+                paths = ", ".join(calendar_path(match) for match in matches)
                 reason = "is ambiguous" if writable else "is not writable"
                 return {"ok": False, "error": f"calendar {calendar!r} {reason}: {paths}; pass one writable path from catalog"}
             event = EventKit.EKEvent.eventWithEventStore_(store)
@@ -405,8 +398,8 @@ class MacOSAppBridge:
                     current_start = datetime.fromtimestamp(event.startDate().timeIntervalSince1970(), timezone.utc)
                     end = _all_day_end(current_start, end)
                 event.setEndDate_(to_nsdate(end))
-            # The uid stands for the whole series (as with JXA), so text edits apply
-            # to every future occurrence from the series start.
+            # The uid stands for the whole series, so text edits apply to every
+            # future occurrence from the series start.
             saved, error = store.saveEvent_span_commit_error_(event, EventKit.EKSpanFutureEvents, True, None)
             if not saved:
                 return save_error(error)
@@ -454,7 +447,7 @@ def create_calendar_tool(bridge: MacOSAppBridge) -> Callable[..., str]:
                     return _error("'start' and 'end' are required for conflicts")
                 start_dt = _parse_local_datetime(start, field_name="start")
                 end_dt = _parse_local_datetime(end, field_name="end")
-                if _datetime_in_app_tz(end_dt) < _datetime_in_app_tz(start_dt):
+                if end_dt < start_dt:
                     return _error("'end' must be after or equal to 'start'")
                 return _json_output(
                     bridge.calendar_conflicts(
@@ -482,7 +475,7 @@ def create_calendar_tool(bridge: MacOSAppBridge) -> Callable[..., str]:
                     return _error("'start' and 'end' are required for create")
                 start_dt = _parse_local_datetime(start, field_name="start")
                 end_dt = _parse_local_datetime(end, field_name="end")
-                if _datetime_in_app_tz(end_dt) < _datetime_in_app_tz(start_dt):
+                if end_dt < start_dt:
                     return _error("'end' must be after or equal to 'start'")
                 return _json_output(
                     bridge.calendar_create(
@@ -501,11 +494,7 @@ def create_calendar_tool(bridge: MacOSAppBridge) -> Callable[..., str]:
                     return _error("'event_uid' is required for update")
                 start_dt = _parse_local_datetime(start, field_name="start") if start else None
                 end_dt = _parse_local_datetime(end, field_name="end") if end else None
-                if (
-                    start_dt is not None
-                    and end_dt is not None
-                    and _datetime_in_app_tz(end_dt) < _datetime_in_app_tz(start_dt)
-                ):
+                if start_dt is not None and end_dt is not None and end_dt < start_dt:
                     return _error("'end' must be after or equal to 'start'")
                 if (
                     title is None

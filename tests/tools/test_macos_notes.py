@@ -162,6 +162,7 @@ def _bridge(tmp_path: Path, **kwargs) -> MacOSAppBridge:
         timeout_seconds=5,
         max_search_results=10,
         photos_export_dir="tmp/photos-exports",
+        mail_export_dir="tmp/mail-attachments",
         **kwargs,
     )
 

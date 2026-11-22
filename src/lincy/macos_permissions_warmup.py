@@ -6,7 +6,6 @@ import argparse
 from dataclasses import dataclass
 import json
 import subprocess
-import sys
 import threading
 from typing import Sequence
 
@@ -38,19 +37,9 @@ _EVENTKIT_ENTITIES = {
 class WarmupResult:
     """Permission probe result."""
 
-    name: str
     app_name: str
     ok: bool
     detail: str
-
-
-def _wrap_jxa(body: str) -> str:
-    return f"""
-function main() {{
-{body}
-}}
-JSON.stringify(main());
-"""
 
 
 def _build_tasks() -> list[WarmupTask]:
@@ -89,7 +78,7 @@ return {
 
 
 def _request_eventkit_access(entity_type: int, *, timeout: float) -> WarmupResult:
-    name, app_name = _EVENTKIT_ENTITIES[entity_type]
+    _, app_name = _EVENTKIT_ENTITIES[entity_type]
     done = threading.Event()
     outcome: dict[str, object] = {}
 
@@ -104,10 +93,10 @@ def _request_eventkit_access(entity_type: int, *, timeout: float) -> WarmupResul
     else:
         store.requestFullAccessToRemindersWithCompletion_(completion)
     if not done.wait(timeout):
-        return WarmupResult(name, f"{app_name} full access", False, f"timed out after {timeout:.1f}s")
+        return WarmupResult(f"{app_name} full access", False, f"timed out after {timeout:.1f}s")
     if outcome["granted"]:
-        return WarmupResult(name, f"{app_name} full access", True, "granted")
-    return WarmupResult(name, f"{app_name} full access", False, f"not granted ({outcome['error']})")
+        return WarmupResult(f"{app_name} full access", True, "granted")
+    return WarmupResult(f"{app_name} full access", False, f"not granted ({outcome['error']})")
 
 
 def _request_photos_access(*, timeout: float) -> WarmupResult:
@@ -122,38 +111,28 @@ def _request_photos_access(*, timeout: float) -> WarmupResult:
         Photos.PHAccessLevelReadWrite, handler,
     )
     if not done.wait(timeout):
-        return WarmupResult("photos", "Photos library access", False, f"timed out after {timeout:.1f}s")
+        return WarmupResult("Photos library access", False, f"timed out after {timeout:.1f}s")
     if outcome["status"] == Photos.PHAuthorizationStatusAuthorized:
-        return WarmupResult("photos", "Photos library access", True, "granted")
-    return WarmupResult("photos", "Photos library access", False, f"status={outcome['status']}")
+        return WarmupResult("Photos library access", True, "granted")
+    return WarmupResult("Photos library access", False, f"status={outcome['status']}")
 
 
 def _run_task(task: WarmupTask, *, timeout: float) -> WarmupResult:
     try:
         completed = subprocess.run(
             ["osascript", "-l", "JavaScript"],
-            input=_wrap_jxa(task.script_body),
+            input=f"function main() {{\n{task.script_body}\n}}\nJSON.stringify(main());\n",
             text=True,
             capture_output=True,
             timeout=timeout,
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return WarmupResult(
-            name=task.name,
-            app_name=task.app_name,
-            ok=False,
-            detail=f"timed out after {timeout:.1f}s",
-        )
+        return WarmupResult(app_name=task.app_name, ok=False, detail=f"timed out after {timeout:.1f}s")
 
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout).strip()
-        return WarmupResult(
-            name=task.name,
-            app_name=task.app_name,
-            ok=False,
-            detail=detail or "osascript failed",
-        )
+        return WarmupResult(app_name=task.app_name, ok=False, detail=detail or "osascript failed")
 
     output = completed.stdout.strip()
     try:
@@ -161,12 +140,7 @@ def _run_task(task: WarmupTask, *, timeout: float) -> WarmupResult:
     except json.JSONDecodeError:
         payload = {"raw": output}
     detail = ", ".join(f"{key}={value}" for key, value in sorted(payload.items()))
-    return WarmupResult(
-        name=task.name,
-        app_name=task.app_name,
-        ok=True,
-        detail=detail or "ok",
-    )
+    return WarmupResult(app_name=task.app_name, ok=True, detail=detail or "ok")
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -199,10 +173,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         for task in tasks:
             print(f"{task.name}: {task.app_name} automation (Apple Events)")
         return 0
-
-    if sys.platform != "darwin":
-        print("Error: permissions-warmup is only supported on macOS.", file=sys.stderr)
-        return 2
 
     print("macOS permissions warmup")
     print("Approve the permission dialogs for the apps you want Lincy to use.")
