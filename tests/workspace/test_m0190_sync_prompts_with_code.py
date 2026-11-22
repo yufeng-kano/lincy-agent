@@ -55,11 +55,15 @@ def test_upgrade_from_0_87_1_matches_templates(tmp_path: Path):
     kernel_dir = _kernel_0_87_1(tmp_path)
     assert _tree(kernel_dir) != _tree(_TEMPLATES_KERNEL)
 
-    result = Migrator(kernel_dir, _TEMPLATES_KERNEL).run_migrations()
+    # m0190 on its own, so a later full resync cannot mask a gap in it.
+    M0190SyncPromptsWithCode().upgrade(kernel_dir, _TEMPLATES_KERNEL)
 
-    assert result.applied_versions == ["0.88.0"]
     assert _tree(kernel_dir) == _tree(_TEMPLATES_KERNEL)
     assert not (kernel_dir / "agents" / "brain" / "prompts" / "fragments").exists()
+
+    result = Migrator(kernel_dir, _TEMPLATES_KERNEL).run_migrations()
+
+    assert result.applied_versions[0] == "0.88.0"
     template_info = yaml.safe_load((_TEMPLATES_KERNEL / "info.yaml").read_text())
     live_info = yaml.safe_load((kernel_dir / "info.yaml").read_text())
     assert live_info["version"] == template_info["version"]
