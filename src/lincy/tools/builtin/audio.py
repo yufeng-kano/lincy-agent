@@ -135,17 +135,16 @@ def create_read_audio_by_subagent(
     def read_audio_by_subagent(
         path: str = "", context: str = "", **kwargs: Any,
     ) -> str:
-        p = path or kwargs.get("file_path", "")
-        if not p:
+        if not path:
             return "Error: path is required."
         if not context:
             return "Error: context is required."
         try:
-            b64, media_type, size = _read_audio_data(p, allowed_paths, base_dir)
+            b64, media_type, size = _read_audio_data(path, allowed_paths, base_dir)
         except (ValueError, FileNotFoundError) as e:
             return f"Error: {e}"
 
-        header = f"[Audio: {p} ({media_type}, {size // 1024} KB)]"
+        header = f"[Audio: {path} ({media_type}, {size // 1024} KB)]"
         parts = [
             ContentPart(type="text", text=context),
             ContentPart(type="audio", media_type=media_type, data=b64),
@@ -154,7 +153,7 @@ def create_read_audio_by_subagent(
             description = audio_agent.describe(parts)
             return f"{header}\n{description}"
         except Exception as e:
-            logger.warning("Audio sub-agent failed for %s: %s", p, e)
+            logger.warning("Audio sub-agent failed for %s: %s", path, e)
             return f"{header}\n(Audio analysis unavailable: {e})"
 
     return read_audio_by_subagent

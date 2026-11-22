@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-import logging
 import threading
 import time
 from pathlib import Path
@@ -12,11 +11,10 @@ from typing import Protocol
 from ...core.schema import ShellHandoffConfig
 from ...llm.schema import ToolDefinition, ToolParameter
 from ..shell_handoff import ShellHandoffEvaluator
-from ..shell_session import InteractiveShellSession, ShellSessionSnapshot
+from ..shell_session import SHELL_KEY_SEQUENCES, InteractiveShellSession, ShellSessionSnapshot
 from ..security import clamp_timeout, check_shell_command, is_memory_write_shell_command
 
-logger = logging.getLogger(__name__)
-_DEFAULT_SHUTDOWN_JOIN_TIMEOUT_SECONDS = 3.0
+_SHUTDOWN_JOIN_TIMEOUT_SECONDS = 3.0
 
 class WarningSink(Protocol):
     """Minimal UI sink contract needed by shell_task."""
@@ -53,7 +51,7 @@ SHELL_TASK_DEFINITION = ToolDefinition(
 )
 
 
-SHELL_KEYS = ("enter", "up", "down", "left", "right", "tab", "esc")
+SHELL_KEYS = tuple(SHELL_KEY_SEQUENCES)
 
 
 class ShellTaskManager:
@@ -62,16 +60,14 @@ class ShellTaskManager:
     def __init__(
         self,
         *,
+        ui_sink: WarningSink,
         max_concurrent: int = 2,
-        shutdown_join_timeout: float = _DEFAULT_SHUTDOWN_JOIN_TIMEOUT_SECONDS,
-        ui_sink: WarningSink | None = None,
     ) -> None:
         self._closing = threading.Event()
         self._semaphore = threading.BoundedSemaphore(max_concurrent)
         self._lock = threading.Lock()
         self._sessions: dict[str, InteractiveShellSession] = {}
         self._next_session_number = 1
-        self._shutdown_join_timeout = shutdown_join_timeout
         self._ui_sink = ui_sink
 
     def is_closing(self) -> bool:
@@ -142,29 +138,9 @@ class ShellTaskManager:
         if snapshot.tail_lines:
             lines.append("Recent output:")
             lines.extend(f"  {line}" for line in snapshot.tail_lines[-4:])
-        message = "\n".join(lines)
-        if self._ui_sink is not None:
-            from ...ui.events import WarningEvent
+        from ...ui.events import WarningEvent
 
-            self._ui_sink.emit(WarningEvent(message=message))
-        else:
-            logger.warning("%s", message)
-
-    def format_status(self, session_id: str | None = None) -> str:
-        """Render current shell session status as human-readable text."""
-        session, error = self._resolve_session(session_id, allow_any_state=True)
-        if session_id is not None:
-            if session is None:
-                return error
-            return self._format_snapshot(session.snapshot())
-
-        with self._lock:
-            sessions = list(self._sessions.values())
-        if not sessions:
-            return "No active shell sessions."
-
-        parts = [self._format_snapshot(item.snapshot()) for item in sessions]
-        return "\n\n".join(parts)
+        self._ui_sink.emit(WarningEvent(message="\n".join(lines)))
 
     def list_sessions(self) -> list[dict]:
         """Return a JSON-ready snapshot of every tracked shell session."""
@@ -193,18 +169,15 @@ class ShellTaskManager:
 
     def send_key(self, key: str, session_id: str | None = None) -> str:
         """Send one named control key (see SHELL_KEYS) to a waiting shell session."""
-        senders = {
-            "enter": self.send_enter,
-            "up": self.send_up,
-            "down": self.send_down,
-            "left": self.send_left,
-            "right": self.send_right,
-            "tab": self.send_tab,
-            "esc": self.send_escape,
-        }
-        if key not in senders:
+        if key not in SHELL_KEY_SEQUENCES:
             raise ValueError(f"unsupported shell key: {key}")
-        return senders[key](session_id=session_id)
+        session, error = self._resolve_session(
+            session_id,
+            states={"waiting_user_input"},
+        )
+        if session is None:
+            return error
+        return session.write_key(key)
 
     def send_input(self, text: str, session_id: str | None = None) -> str:
         """Forward text input to a waiting shell session."""
@@ -216,79 +189,9 @@ class ShellTaskManager:
             return error
         return session.write_input(text)
 
-    def send_enter(self, session_id: str | None = None) -> str:
-        """Send Enter to a waiting shell session."""
-        session, error = self._resolve_session(
-            session_id,
-            states={"waiting_user_input"},
-        )
-        if session is None:
-            return error
-        return session.write_enter()
-
-    def send_up(self, session_id: str | None = None) -> str:
-        """Send Up to a waiting shell session."""
-        session, error = self._resolve_session(
-            session_id,
-            states={"waiting_user_input"},
-        )
-        if session is None:
-            return error
-        return session.write_arrow_up()
-
-    def send_down(self, session_id: str | None = None) -> str:
-        """Send Down to a waiting shell session."""
-        session, error = self._resolve_session(
-            session_id,
-            states={"waiting_user_input"},
-        )
-        if session is None:
-            return error
-        return session.write_arrow_down()
-
-    def send_left(self, session_id: str | None = None) -> str:
-        """Send Left to a waiting shell session."""
-        session, error = self._resolve_session(
-            session_id,
-            states={"waiting_user_input"},
-        )
-        if session is None:
-            return error
-        return session.write_arrow_left()
-
-    def send_right(self, session_id: str | None = None) -> str:
-        """Send Right to a waiting shell session."""
-        session, error = self._resolve_session(
-            session_id,
-            states={"waiting_user_input"},
-        )
-        if session is None:
-            return error
-        return session.write_arrow_right()
-
-    def send_tab(self, session_id: str | None = None) -> str:
-        """Send Tab to a waiting shell session."""
-        session, error = self._resolve_session(
-            session_id,
-            states={"waiting_user_input"},
-        )
-        if session is None:
-            return error
-        return session.write_tab()
-
-    def send_escape(self, session_id: str | None = None) -> str:
-        """Send Escape to a waiting shell session."""
-        session, error = self._resolve_session(
-            session_id,
-            states={"waiting_user_input"},
-        )
-        if session is None:
-            return error
-        return session.write_escape()
-
     def cancel_session(self, session_id: str | None = None) -> str:
         """Cancel an active shell session."""
-        session, error = self._resolve_session(session_id, allow_any_state=True)
+        session, error = self._resolve_session(session_id, states=None)
         if session is None:
             return error
         session.request_cancel()
@@ -303,7 +206,7 @@ class ShellTaskManager:
         for session in sessions:
             session.request_cancel()
 
-        deadline = time.monotonic() + self._shutdown_join_timeout
+        deadline = time.monotonic() + _SHUTDOWN_JOIN_TIMEOUT_SECONDS
         for session in sessions:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -314,9 +217,9 @@ class ShellTaskManager:
         self,
         session_id: str | None,
         *,
-        states: set[str] | None = None,
-        allow_any_state: bool = False,
+        states: set[str] | None,
     ) -> tuple[InteractiveShellSession | None, str]:
+        """Find the target session; ``states=None`` accepts any state."""
         with self._lock:
             sessions = list(self._sessions.values())
 
@@ -324,7 +227,7 @@ class ShellTaskManager:
             for session in sessions:
                 if session.session_id == session_id:
                     snapshot = session.snapshot()
-                    if not allow_any_state and states and snapshot.state not in states:
+                    if states is not None and snapshot.state not in states:
                         return (
                             None,
                             f"Error: shell session {session_id} is in state {snapshot.state}.",
@@ -332,11 +235,10 @@ class ShellTaskManager:
                     return session, ""
             return None, f"Error: shell session {session_id} was not found."
 
-        candidates = []
-        for session in sessions:
-            snapshot = session.snapshot()
-            if allow_any_state or states is None or snapshot.state in states:
-                candidates.append(session)
+        candidates = [
+            session for session in sessions
+            if states is None or session.snapshot().state in states
+        ]
 
         if not candidates:
             return None, "Error: no matching shell session is waiting for input."
@@ -349,39 +251,19 @@ class ShellTaskManager:
             )
         return candidates[0], ""
 
-    @staticmethod
-    def _format_snapshot(snapshot: ShellSessionSnapshot) -> str:
-        lines = [
-            f"Session: {snapshot.session_id}",
-            f"State: {snapshot.state}",
-            f"CWD: {snapshot.cwd}",
-            f"Command: {snapshot.command}",
-            f"Idle: {snapshot.idle_seconds:.1f}s",
-        ]
-        if snapshot.tail_lines:
-            lines.append("Recent output:")
-            lines.extend(f"  {line}" for line in snapshot.tail_lines[-4:])
-        return "\n".join(lines)
-
 
 def create_shell_task(
     *,
     queue,
-    ui_sink: WarningSink | None,
+    manager: ShellTaskManager,
     cwd_provider: Callable[[], Path],
     agent_os_dir: Path,
     blacklist: list[str] | None = None,
     timeout: int = 30,
     export_env: list[str] | None = None,
     handoff: ShellHandoffConfig | None = None,
-    max_concurrent: int = 2,
-    manager: ShellTaskManager | None = None,
 ) -> Callable[..., str]:
     """Create a queue-backed shell_task tool."""
-    manager = manager or ShellTaskManager(
-        max_concurrent=max_concurrent,
-        ui_sink=ui_sink,
-    )
     default_timeout = timeout
     handoff_evaluator = ShellHandoffEvaluator.from_config(
         handoff or ShellHandoffConfig()
@@ -390,8 +272,6 @@ def create_shell_task(
         from ...agent.schema import InboundMessage
 
         del kwargs
-        if queue is None:
-            return "Error: shell_task requires a queue-backed runtime."
         if not command:
             return "Error: command is required."
         if is_memory_write_shell_command(command, agent_os_dir=agent_os_dir):

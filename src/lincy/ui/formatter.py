@@ -177,9 +177,6 @@ def format_tool_call(tool_call: ToolCall) -> str:
         return f"Web Fetch: {url}"
     elif name == "read_image":
         return f"ReadImage: {args.get('path', '?')}"
-    elif name == "get_current_time":
-        tz = args.get("timezone") or "default"
-        return f"Time: {tz}"
     elif name == "send_message":
         return _format_send_message_call(args)
     elif name == "gui_task":
@@ -279,8 +276,6 @@ def format_tool_result(tool_call: ToolCall, result: str) -> str:
             return "(empty)"
         return stripped
     elif name == "read_image":
-        return result
-    elif name == "get_current_time":
         return result
     else:
         payload = _parse_json_text(result)

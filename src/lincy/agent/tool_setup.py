@@ -302,7 +302,6 @@ def setup_tools(
                 max_response_chars=tools_config.web_fetch.max_response_chars,
                 max_response_bytes=tools_config.web_fetch.max_response_bytes,
                 user_agent=tools_config.web_fetch.user_agent,
-                allow_private_hosts=tools_config.web_fetch.allow_private_hosts,
                 summarizer=_summarizer,
             ),
             WEB_FETCH_DEFINITION,
@@ -320,7 +319,6 @@ def setup_tools(
                     timeout=tools_config.web_search.timeout,
                     default_max_results=tools_config.web_search.default_max_results,
                     max_results_limit=tools_config.web_search.max_results_limit,
-                    include_raw_content=tools_config.web_search.include_raw_content,
                 ),
                 WEB_SEARCH_DEFINITION,
             )

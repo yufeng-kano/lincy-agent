@@ -131,7 +131,7 @@ def create_schedule_action(
         return f"Error: unknown action '{action}'"
 
     def _handle_batch_add(adds: list[dict[str, Any]] | str | None) -> str:
-        normalized = _normalize_adds(adds)
+        normalized = normalize_batch_items(adds, "adds", "batch_add", 12)
         if isinstance(normalized, str):
             return normalized
 
@@ -139,7 +139,7 @@ def create_schedule_action(
         if validation_error:
             return validation_error
 
-        prepared: list[tuple[str, datetime, str, float, InboundMessage]] = []
+        prepared: list[tuple[str, str, float, InboundMessage]] = []
         now = tz_now()
         for item in normalized:
             reason = str(item["reason"])
@@ -149,26 +149,21 @@ def create_schedule_action(
                 return parsed
             prepared.append(parsed)
 
-        for reason, _local_dt, display_time, _hours, msg in prepared:
+        for reason, display_time, _hours, msg in prepared:
             queue.put(msg)
             logger.info("Scheduled action: %s at %s", reason, display_time)
 
         lines = [f"OK: scheduled {len(prepared)} action(s)"]
-        for reason, _local_dt, display_time, hours, _msg in prepared:
+        for reason, display_time, hours, _msg in prepared:
             lines.append(f"- {display_time} ({hours:.1f}h from now): {reason}")
         return "\n".join(lines)
 
     def _prepare_add(
-        reason: str | None,
-        trigger_spec: str | None,
+        reason: str,
+        trigger_spec: str,
         *,
         now: datetime,
-    ) -> tuple[str, datetime, str, float, InboundMessage] | str:
-        if not reason:
-            return "Error: 'reason' is required for batch_add"
-        if not trigger_spec:
-            return "Error: 'trigger_spec' is required for batch_add"
-
+    ) -> tuple[str, str, float, InboundMessage] | str:
         try:
             local_dt = datetime.fromisoformat(trigger_spec)
         except ValueError:
@@ -198,7 +193,7 @@ def create_schedule_action(
         )
         delta = local_dt - now
         hours = delta.total_seconds() / 3600
-        return reason, local_dt, display_time, hours, msg
+        return reason, display_time, hours, msg
 
     def _handle_list() -> str:
         items = queue.scan_pending(channel="system")
@@ -253,18 +248,6 @@ def create_schedule_action(
         return f"OK: removed {len(removed)} pending action(s): {', '.join(removed)}"
 
     return schedule_action
-
-
-def _normalize_adds(
-    adds: list[dict[str, Any]] | str | None,
-) -> list[dict[str, Any]] | str:
-    """Normalize batch additions using the shared scaffold."""
-    result = normalize_batch_items(adds, "adds", 12)
-    if isinstance(result, str):
-        return result.replace("'adds' must be an array", "'adds' must be an array for batch_add").replace(
-            "each adds item", "each batch_add item"
-        )
-    return result
 
 
 def _validate_adds(adds: list[dict[str, Any]]) -> str | None:

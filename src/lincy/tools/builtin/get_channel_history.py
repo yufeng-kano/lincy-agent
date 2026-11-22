@@ -49,10 +49,6 @@ GET_CHANNEL_HISTORY_DEFINITION = ToolDefinition(
 )
 
 
-def _registered_entries(history_store: "DiscordHistoryStore") -> list[dict]:
-    return [e for e in history_store.list_registered_channels() if isinstance(e, dict)]
-
-
 def resolve_contact_channel_id(
     history_store: "DiscordHistoryStore",
     contact_map: "ContactMap",
@@ -75,7 +71,7 @@ def resolve_contact_channel_id(
         candidates.append(cur)
         seen.add(cur)
 
-    entries = _registered_entries(history_store)
+    entries = history_store.list_registered_channels()
     for cand in candidates:
         if history_store.get_channel_entry(cand) is not None:
             return cand
@@ -92,7 +88,7 @@ def resolve_contact_channel_id(
 
 def known_aliases(history_store: "DiscordHistoryStore", cap: int = 20) -> str:
     aliases = sorted(
-        {str(e.get("alias") or "").strip() for e in _registered_entries(history_store)}
+        {str(e.get("alias") or "").strip() for e in history_store.list_registered_channels()}
         - {""}
     )
     if len(aliases) > cap:
@@ -131,10 +127,7 @@ def create_get_channel_history(
                     f"{hint} Use a known alias or provide channel_id."
                 )
         if resolved_channel_id is None:
-            if (
-                turn_context.channel == "discord"
-                and isinstance(turn_context.metadata, dict)
-            ):
+            if turn_context.channel == "discord":
                 current = turn_context.metadata.get("channel_id")
                 if isinstance(current, str) and current:
                     resolved_channel_id = current

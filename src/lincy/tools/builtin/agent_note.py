@@ -156,7 +156,7 @@ def create_agent_note(
         elif action == "batch_update":
             result = _handle_batch_update(updates)
         elif action == "list":
-            result = _handle_list()
+            result = note_store.format_list_detail()
         elif action == "remove":
             result = _handle_remove(key)
         else:
@@ -211,7 +211,7 @@ def create_agent_note(
     def _handle_batch_update(
         updates: list[dict[str, Any]] | str | None,
     ) -> str:
-        normalized = _normalize_batch_updates(updates)
+        normalized = normalize_batch_items(updates, "updates", "batch_update", 12)
         if isinstance(normalized, str):
             return normalized
 
@@ -268,9 +268,6 @@ def create_agent_note(
             f"OK: batch updated {changed_count}/{len(normalized)} note(s). "
             f"Results: {detail}"
         )
-
-    def _handle_list() -> str:
-        return note_store.format_list_detail()
 
     def _handle_remove(key: str | None) -> str:
         if not key:
@@ -336,18 +333,6 @@ def _note_snapshot(note: Any) -> tuple[object, ...]:
         note.source_id,
         note.source_label,
     )
-
-
-def _normalize_batch_updates(
-    updates: list[dict[str, Any]] | str | None,
-) -> list[dict[str, Any]] | str:
-    """Normalize batch update items using the shared scaffold."""
-    result = normalize_batch_items(updates, "updates", 12)
-    if isinstance(result, str):
-        return result.replace("'updates' must be an array", "'updates' must be an array for batch_update").replace(
-            "each updates item", "each batch_update item"
-        )
-    return result
 
 
 def _validate_batch_updates(

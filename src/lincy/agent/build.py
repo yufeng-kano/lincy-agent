@@ -1005,7 +1005,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         "shell_task",
         create_shell_task(
             queue=pqueue,
-            ui_sink=ui_sink,
             cwd_provider=lambda: shell_executor.cwd,
             agent_os_dir=agent_os_dir,
             blacklist=config.tools.shell.blacklist,

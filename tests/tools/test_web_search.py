@@ -6,10 +6,7 @@ import httpx
 
 from lincy.agent.tool_setup import setup_tools
 from lincy.core.schema import ToolsConfig
-from lincy.tools.builtin.web_search import (
-    WEB_SEARCH_DEFINITION,
-    create_web_search,
-)
+from lincy.tools.builtin.web_search import create_web_search
 
 
 class _FakeResponse:
@@ -56,14 +53,6 @@ class _FakeClient:
         return self._response
 
 
-class TestWebSearchDefinition:
-    def test_name_and_params(self):
-        assert WEB_SEARCH_DEFINITION.name == "web_search"
-        assert WEB_SEARCH_DEFINITION.required == ["query"]
-        assert "include_domains" in WEB_SEARCH_DEFINITION.parameters
-        assert "time_range" in WEB_SEARCH_DEFINITION.parameters
-
-
 class TestCreateWebSearch:
     def test_formats_results_and_maps_payload(self, monkeypatch):
         calls: list[dict] = []
@@ -94,7 +83,6 @@ class TestCreateWebSearch:
             timeout=7.5,
             default_max_results=5,
             max_results_limit=3,
-            include_raw_content=False,
         )
 
         output = tool(

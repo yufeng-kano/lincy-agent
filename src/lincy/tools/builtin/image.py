@@ -103,9 +103,6 @@ def _read_image_data(
                 media_type = "image/jpeg"
                 width, height = new_w, new_h
                 logger.info("Resized %s: %d -> %dx%d", path, long_edge, new_w, new_h)
-    except ImportError:
-        logger.warning("Pillow not installed; image dimensions unknown")
-        width, height = 0, 0
     except Exception:
         width, height = 0, 0
 
@@ -120,12 +117,11 @@ def create_read_image_vision(
     """Create read_image tool that returns multimodal content for vision-capable brain."""
 
     def read_image(path: str = "", **kwargs: Any) -> str | list[ContentPart]:
-        p = path or kwargs.get("file_path", "")
-        if not p:
+        if not path:
             return "Error: path is required."
         try:
             b64, media_type, width, height = _read_image_data(
-                p, allowed_paths, base_dir,
+                path, allowed_paths, base_dir,
             )
         except (ValueError, FileNotFoundError) as e:
             return f"Error: {e}"
@@ -133,7 +129,7 @@ def create_read_image_vision(
         return [
             ContentPart(
                 type="text",
-                text=f"[Image: {p} ({width}x{height})]",
+                text=f"[Image: {path} ({width}x{height})]",
             ),
             ContentPart(
                 type="image",
@@ -182,12 +178,11 @@ def create_read_image_with_sub_agent(
     """Create read_image tool that uses a vision sub-agent to describe the image."""
 
     def read_image(path: str = "", **kwargs: Any) -> str:
-        p = path or kwargs.get("file_path", "")
-        if not p:
+        if not path:
             return "Error: path is required."
         try:
             b64, media_type, width, height = _read_image_data(
-                p, allowed_paths, base_dir,
+                path, allowed_paths, base_dir,
             )
         except (ValueError, FileNotFoundError) as e:
             return f"Error: {e}"
@@ -195,7 +190,7 @@ def create_read_image_with_sub_agent(
         image_parts = [
             ContentPart(
                 type="text",
-                text=f"Describe this image ({p}, {width}x{height}):",
+                text=f"Describe this image ({path}, {width}x{height}):",
             ),
             ContentPart(
                 type="image",
@@ -207,10 +202,10 @@ def create_read_image_with_sub_agent(
         ]
         try:
             description = vision_agent.describe(image_parts)
-            return f"[Image: {p} ({width}x{height})]\n{description}"
+            return f"[Image: {path} ({width}x{height})]\n{description}"
         except Exception as e:
-            logger.warning("Vision sub-agent failed for %s: %s", p, e)
-            return f"[Image: {p} ({width}x{height})]\n(Vision analysis unavailable: {e})"
+            logger.warning("Vision sub-agent failed for %s: %s", path, e)
+            return f"[Image: {path} ({width}x{height})]\n(Vision analysis unavailable: {e})"
 
     return read_image
 
@@ -251,14 +246,13 @@ def create_read_image_by_subagent(
     def read_image_by_subagent(
         path: str = "", context: str = "", **kwargs: Any,
     ) -> str:
-        p = path or kwargs.get("file_path", "")
-        if not p:
+        if not path:
             return "Error: path is required."
         if not context:
             return "Error: context is required."
         try:
             b64, media_type, width, height = _read_image_data(
-                p, allowed_paths, base_dir,
+                path, allowed_paths, base_dir,
             )
         except (ValueError, FileNotFoundError) as e:
             return f"Error: {e}"
@@ -278,9 +272,9 @@ def create_read_image_by_subagent(
         ]
         try:
             description = vision_agent.describe(image_parts)
-            return f"[Image: {p} ({width}x{height})]\n{description}"
+            return f"[Image: {path} ({width}x{height})]\n{description}"
         except Exception as e:
-            logger.warning("Vision sub-agent failed for %s: %s", p, e)
-            return f"[Image: {p} ({width}x{height})]\n(Vision analysis unavailable: {e})"
+            logger.warning("Vision sub-agent failed for %s: %s", path, e)
+            return f"[Image: {path} ({width}x{height})]\n(Vision analysis unavailable: {e})"
 
     return read_image_by_subagent

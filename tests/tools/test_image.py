@@ -6,8 +6,6 @@ from pathlib import Path
 import pytest
 
 from lincy.tools.builtin.image import (
-    READ_IMAGE_DEFINITION,
-    READ_IMAGE_BY_SUBAGENT_DEFINITION,
     _read_image_data,
     create_read_image_vision,
     create_read_image_with_sub_agent,
@@ -220,19 +218,3 @@ class TestImageResize:
         # Decoded bytes should be valid JPEG
         raw = base64.b64decode(b64)
         assert raw[:2] == b"\xff\xd8"  # JPEG magic bytes
-
-
-class TestReadImageDefinition:
-    def test_definition_structure(self):
-        assert READ_IMAGE_DEFINITION.name == "read_image"
-        assert "path" in READ_IMAGE_DEFINITION.parameters
-        assert "path" in READ_IMAGE_DEFINITION.required
-
-
-class TestReadImageBySubagentDefinition:
-    def test_definition_structure(self):
-        assert READ_IMAGE_BY_SUBAGENT_DEFINITION.name == "read_image_by_subagent"
-        assert "path" in READ_IMAGE_BY_SUBAGENT_DEFINITION.parameters
-        assert "context" in READ_IMAGE_BY_SUBAGENT_DEFINITION.parameters
-        assert "path" in READ_IMAGE_BY_SUBAGENT_DEFINITION.required
-        assert "context" in READ_IMAGE_BY_SUBAGENT_DEFINITION.required

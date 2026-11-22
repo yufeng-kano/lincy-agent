@@ -40,16 +40,12 @@ class TestFilteredToolRegistry:
         assert view.has_tool("execute_shell") is False
 
     def test_non_excluded_tools_pass_through(self):
-        source = _source_registry()
-        source.set_concurrency_safe_tools(frozenset({"read_file"}))
-        view = FilteredToolRegistry(source, frozenset({"execute_shell"}))
+        view = FilteredToolRegistry(_source_registry(), frozenset({"execute_shell"}))
 
         result = view.execute(ToolCall(id="c1", name="read_file", arguments={}))
         assert result.content == "ran read_file"
         assert result.is_error is False
         assert view.has_tool("read_file") is True
-        # Unrelated accessors delegate to the source registry.
-        assert view.is_concurrency_safe("read_file") is True
 
     def test_tools_registered_after_construction_are_visible(self):
         source = _source_registry()

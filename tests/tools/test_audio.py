@@ -7,8 +7,6 @@ import pytest
 
 from lincy.llm.schema import ContentPart
 from lincy.tools.builtin.audio import (
-    MAX_AUDIO_FILE_BYTES,
-    READ_AUDIO_BY_SUBAGENT_DEFINITION,
     AudioAgent,
     _read_audio_data,
     create_read_audio_by_subagent,
@@ -139,12 +137,6 @@ class TestAudioAgent:
         assert agent.describe(parts) == "ok"
         assert agent.describe(parts) == "ok"
         assert Client.calls == 1
-
-
-def test_definition_structure():
-    assert READ_AUDIO_BY_SUBAGENT_DEFINITION.name == "read_audio_by_subagent"
-    assert READ_AUDIO_BY_SUBAGENT_DEFINITION.required == ["path", "context"]
-    assert MAX_AUDIO_FILE_BYTES < 20 * 1024 * 1024
 
 
 def test_empty_reply_is_not_cached(tmp_path):

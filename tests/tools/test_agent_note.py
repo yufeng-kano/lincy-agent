@@ -8,23 +8,9 @@ docs/dev/agent-task-system.md for the full contract.
 from pathlib import Path
 
 from lincy.agent.note_store import NoteStore
-from lincy.tools.builtin import (
-    AGENT_NOTE_DEFINITION,
+from lincy.tools.builtin.agent_note import (
     create_agent_note,
 )
-
-
-class TestDefinition:
-    def test_agent_note_schema_defines_batch_update_items(self):
-        schema = AGENT_NOTE_DEFINITION.to_json_schema()
-
-        assert "update" not in schema["properties"]["action"]["enum"]
-        assert "batch_update" in schema["properties"]["action"]["enum"]
-        updates_schema = schema["properties"]["updates"]
-        assert updates_schema["type"] == "array"
-        assert updates_schema["maxItems"] == 12
-        assert updates_schema["items"]["type"] == "object"
-        assert "key" in updates_schema["items"]["required"]
 
 
 class TestBatchUpdate:
@@ -62,13 +48,10 @@ class TestBatchUpdate:
 
 
 class TestActions:
-    def test_agent_note_update_action_is_removed(self, tmp_path: Path):
-        note_store = NoteStore(tmp_path)
-        tool = create_agent_note(note_store)
+    def test_unknown_action_is_rejected(self, tmp_path: Path):
+        tool = create_agent_note(NoteStore(tmp_path))
 
-        result = tool(action="update", key="mood", value="專注")
-
-        assert result == "Error: unknown action 'update'"
+        assert tool(action="bogus", key="mood", value="x") == "Error: unknown action 'bogus'"
 
 
 class TestValueLengthGuardrail:

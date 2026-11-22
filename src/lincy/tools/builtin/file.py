@@ -407,7 +407,7 @@ def create_edit_file(
 
             if norm_count > 0:
                 if norm_count > 1 and not replace_all:
-                    lines = _find_occurrence_lines_normalized(content, old_string)
+                    lines = _find_occurrence_lines(normalized_content, normalized_old)
                     line_hint = ""
                     if lines:
                         preview = ", ".join(str(n) for n in lines[:5])
@@ -492,11 +492,6 @@ def _find_occurrence_lines(content: str, needle: str) -> list[int]:
         positions.append(content.count("\n", 0, idx) + 1)
         cursor = idx + 1
     return positions
-
-
-def _find_occurrence_lines_normalized(content: str, needle: str) -> list[int]:
-    """Find 1-indexed line numbers via curly-quote normalization."""
-    return _find_occurrence_lines(_normalize_quotes(content), _normalize_quotes(needle))
 
 
 def _find_similar_lines(content: str, needle: str, max_items: int = 3) -> list[str]:
