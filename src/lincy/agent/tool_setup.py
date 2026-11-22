@@ -19,6 +19,7 @@ from ..ui.claude_code_stream_json import (
     extract_text_from_claude_code_stream_json_lines,
 )
 from ..core.schema import AgentConfig, ToolsConfig
+from ..llm.schema import ToolDefinition, ToolParameter
 from ..gui import (
     GUIWorker,
     SCREENSHOT_BY_SUBAGENT_DEFINITION,
@@ -78,6 +79,48 @@ from ..tools import (
 from ..tools.security import is_memory_write_shell_command
 
 logger = logging.getLogger(__name__)
+
+# Pinned-context tools are built here rather than in a tool module; kept at
+# module level so their model-facing schema can be read without setup.
+PIN_CONTEXT_DEFINITION = ToolDefinition(
+    name="pin_context",
+    description=(
+        "Register a memory file to be auto-loaded at boot time. "
+        "Pinned files appear as context on every session start, "
+        "eliminating the need to search and read them each turn. "
+        "Takes effect on next session reload. Max 8 files."
+    ),
+    parameters={
+        "path": ToolParameter(
+            type="string",
+            description="Relative path under agent_os_dir (must start with memory/)",
+        ),
+        "reason": ToolParameter(
+            type="string",
+            description="Why this file should be loaded at boot",
+        ),
+    },
+    required=["path", "reason"],
+)
+
+UNPIN_CONTEXT_DEFINITION = ToolDefinition(
+    name="unpin_context",
+    description="Remove a file from boot-time auto-loading.",
+    parameters={
+        "path": ToolParameter(
+            type="string",
+            description="Relative path to unpin",
+        ),
+    },
+    required=["path"],
+)
+
+LIST_PINNED_CONTEXT_DEFINITION = ToolDefinition(
+    name="list_pinned_context",
+    description="List all files currently pinned for boot-time loading.",
+    parameters={},
+)
+
 
 def resolve_memory_path(raw: str, agent_os_dir: Path) -> Path | None:
     """Resolve a path only when it stays within the agent memory directory."""
@@ -407,7 +450,6 @@ def setup_tools(
         unpin_context as _unpin_context,
         list_pinned_context as _list_pinned_context,
     )
-    from ..llm.schema import ToolDefinition, ToolParameter
 
     def _handle_pin_context(path: str, reason: str = "") -> str:
         from datetime import datetime, timezone
@@ -427,50 +469,17 @@ def setup_tools(
     registry.register(
         "pin_context",
         _handle_pin_context,
-        ToolDefinition(
-            name="pin_context",
-            description=(
-                "Register a memory file to be auto-loaded at boot time. "
-                "Pinned files appear as context on every session start, "
-                "eliminating the need to search and read them each turn. "
-                "Takes effect on next session reload. Max 8 files."
-            ),
-            parameters={
-                "path": ToolParameter(
-                    type="string",
-                    description="Relative path under agent_os_dir (must start with memory/)",
-                ),
-                "reason": ToolParameter(
-                    type="string",
-                    description="Why this file should be loaded at boot",
-                ),
-            },
-            required=["path", "reason"],
-        ),
+        PIN_CONTEXT_DEFINITION,
     )
     registry.register(
         "unpin_context",
         _handle_unpin_context,
-        ToolDefinition(
-            name="unpin_context",
-            description="Remove a file from boot-time auto-loading.",
-            parameters={
-                "path": ToolParameter(
-                    type="string",
-                    description="Relative path to unpin",
-                ),
-            },
-            required=["path"],
-        ),
+        UNPIN_CONTEXT_DEFINITION,
     )
     registry.register(
         "list_pinned_context",
         _handle_list_pinned_context,
-        ToolDefinition(
-            name="list_pinned_context",
-            description="List all files currently pinned for boot-time loading.",
-            parameters={},
-        ),
+        LIST_PINNED_CONTEXT_DEFINITION,
     )
 
     if contact_map is not None:
