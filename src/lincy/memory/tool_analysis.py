@@ -1,7 +1,6 @@
 """Analyze tool call messages for memory-related state.
 
-Extracted from reviewer/enforcement.py — only the functions needed by
-memory sync side-channel and responder tool loop.
+Used by the memory sync side-channel and the responder tool loop.
 """
 
 from __future__ import annotations
@@ -26,20 +25,16 @@ ARTIFACT_REGISTRY_TARGET = "memory/agent/artifacts.md"
 # ---------------------------------------------------------------------------
 
 
-def find_missing_memory_sync_targets(
-    turn_messages: list[SessionEntry],
-    targets: tuple[str, ...] = MEMORY_SYNC_TARGETS,
-) -> list[str]:
+def find_missing_memory_sync_targets(turn_messages: list[SessionEntry]) -> list[str]:
     """Return memory sync target paths not written in this turn."""
     written = set(_collect_memory_write_paths(turn_messages))
-    return [t for t in targets if t not in written]
+    return [t for t in MEMORY_SYNC_TARGETS if t not in written]
 
 
 def find_missing_artifact_registry_paths(
     turn_messages: list[SessionEntry],
     *,
     agent_os_dir: Path,
-    registry_target: str = ARTIFACT_REGISTRY_TARGET,
 ) -> list[str]:
     """Return artifact paths written this turn when registry sync is missing."""
     artifact_paths = _collect_artifact_write_paths(
@@ -50,7 +45,7 @@ def find_missing_artifact_registry_paths(
         return []
 
     written_memory = set(_collect_memory_write_paths(turn_messages))
-    if registry_target in written_memory:
+    if ARTIFACT_REGISTRY_TARGET in written_memory:
         return []
     return artifact_paths
 
@@ -139,34 +134,28 @@ def summarize_memory_edit_failure(result: str) -> str | None:
     return "; ".join(parts) or "failed"
 
 
-def collect_turn_tool_calls(
-    turn_messages: list[SessionEntry],
-    *,
-    include_failed: bool = True,
-) -> list[ToolCall]:
-    """Collect tool calls made in a single responder attempt."""
-    tool_calls: list[ToolCall] = []
-    for msg in turn_messages:
-        if msg.role == "assistant" and msg.tool_calls:
-            tool_calls.extend(msg.tool_calls)
-    if include_failed:
-        return tool_calls
-    failed_ids = _collect_failed_tool_call_ids(turn_messages)
-    if not failed_ids:
-        return tool_calls
-    return [tc for tc in tool_calls if tc.id not in failed_ids]
-
-
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+
+def _collect_successful_tool_calls(turn_messages: list[SessionEntry]) -> list[ToolCall]:
+    """Collect tool calls made in a single responder attempt, minus failed ones."""
+    failed_ids = _collect_failed_tool_call_ids(turn_messages)
+    return [
+        tc
+        for msg in turn_messages
+        if msg.role == "assistant" and msg.tool_calls
+        for tc in msg.tool_calls
+        if tc.id not in failed_ids
+    ]
 
 
 def _collect_memory_write_paths(turn_messages: list[SessionEntry]) -> list[str]:
     """Collect successful memory write paths from this attempt."""
     paths: list[str] = []
     # write_file / edit_file: arguments-based, exclude failed calls.
-    for tool_call in collect_turn_tool_calls(turn_messages, include_failed=False):
+    for tool_call in _collect_successful_tool_calls(turn_messages):
         if tool_call.name in {"write_file", "edit_file"}:
             path = str(tool_call.arguments.get("path", ""))
             if path.startswith("memory/"):
@@ -187,7 +176,7 @@ def _collect_artifact_write_paths(
 ) -> list[str]:
     """Collect successful artifact write paths from this attempt."""
     paths: list[str] = []
-    for tool_call in collect_turn_tool_calls(turn_messages, include_failed=False):
+    for tool_call in _collect_successful_tool_calls(turn_messages):
         if tool_call.name not in {"write_file", "edit_file"}:
             continue
         path = tool_call.arguments.get("path")
@@ -257,9 +246,6 @@ def _is_failed_tool_result_message(message: SessionEntry) -> bool:
     content = content_to_text(message.content).strip()
     if not content:
         return False
-
-    if message.name == "memory_edit":
-        return is_failed_memory_edit_result(content)
 
     if content.startswith("Error"):
         return True

@@ -529,7 +529,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         boot_files=config.context.boot_files,
         boot_files_as_tool=config.context.boot_files_as_tool,
         preserve_turns=config.context.preserve_turns,
-        provider=brain_agent_config.llm.provider,
         cache_ttl=cache_ttl,
         fingerprint_boot_files=brain_cache.fingerprint.boot_files,
         fingerprint_boot_files_as_tool=brain_cache.fingerprint.boot_files_as_tool,

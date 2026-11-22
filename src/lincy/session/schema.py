@@ -70,4 +70,3 @@ class SessionMetadata(BaseModel):
     created_at: datetime
     updated_at: datetime
     status: Literal["active", "completed", "exited", "truncated", "refreshed"] = "active"
-    message_count: int = 0

@@ -362,14 +362,12 @@ def main() -> None:
 
     workspace = __import__("lincy.workspace", fromlist=["WorkspaceManager"]).WorkspaceManager(agent_os_dir)
     brain_prompt = workspace.get_system_prompt("brain")
-    brain_cfg = app_cfg.agents["brain"]
     builder = ContextBuilder(
         system_prompt=brain_prompt,
         agent_os_dir=agent_os_dir,
         boot_files=app_cfg.context.boot_files,
         boot_files_as_tool=app_cfg.context.boot_files_as_tool,
         preserve_turns=app_cfg.context.preserve_turns,
-        provider=brain_cfg.llm.provider,
         cache_ttl=None,
     )
     builder.reload_boot_files()

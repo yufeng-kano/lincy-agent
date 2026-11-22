@@ -1,4 +1,4 @@
-"""Periodic memory directory backup with zip compression and auto-cleanup."""
+"""Daily memory directory backup with zip compression and auto-cleanup."""
 
 from datetime import datetime, timedelta
 
@@ -16,27 +16,22 @@ _FILENAME_TS_SLICE = slice(7, 22)  # "memory_YYYYMMDD_HHMMSS.zip" -> "YYYYMMDD_H
 
 
 class MemoryBackupManager:
-    """Creates periodic zip backups of the memory directory."""
+    """Creates zip backups of the memory directory during daily maintenance."""
 
     def __init__(self, agent_os_dir: Path, config: MemoryBackupConfig):
         self._memory_dir = agent_os_dir / "memory"
         self._backup_dir = agent_os_dir / "backups" / "memory"
-        self._interval = timedelta(minutes=config.interval_minutes)
         self._retention = timedelta(minutes=config.retention_minutes)
-        self._last_backup: datetime | None = None
 
-    def check_and_backup(self, *, force: bool = False) -> Path | None:
-        """If interval elapsed (or force=True), create zip backup and cleanup expired.
+    def backup(self) -> Path | None:
+        """Create a zip backup and delete backups past retention.
 
-        Returns the backup path if created, None otherwise.
+        Returns the backup path, or None when there is no memory directory.
         """
         if not self._memory_dir.is_dir():
             return None
 
         now = tz_now()
-        if not force and self._last_backup is not None and (now - self._last_backup) < self._interval:
-            return None
-
         path = self._create_backup(now)
         self._cleanup_expired(now)
         return path
@@ -53,7 +48,6 @@ class MemoryBackupManager:
                     arcname = file_path.relative_to(self._memory_dir)
                     zf.write(file_path, arcname)
 
-        self._last_backup = now
         logger.info("Memory backup created: %s", filename)
         return backup_path
 

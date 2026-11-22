@@ -11,8 +11,6 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pytest
-
 from lincy.memory.curation.queue import load_queue
 from lincy.memory.curation.worker_dispatch import curate_queue_via_worker
 from lincy.worker.runner import WorkerResult

@@ -293,10 +293,6 @@ def _normalize_link_path(link_path: str, *, index_target: Path, base_dir: Path) 
 
     if raw.startswith("memory/"):
         candidate = raw
-    elif raw.startswith("./memory/"):
-        candidate = raw[2:]
-    elif raw.startswith(".agent/memory/"):
-        candidate = "memory/" + raw[len(".agent/memory/") :]
     elif "/memory/" in raw:
         candidate = "memory/" + raw.split("/memory/", 1)[1].lstrip("/")
     else:

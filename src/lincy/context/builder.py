@@ -49,7 +49,6 @@ class ContextBuilder:
         boot_files: list[str] | None = None,
         boot_files_as_tool: list[str] | None = None,
         preserve_turns: int = 6,
-        provider: str = "openai",
         cache_ttl: str | None = None,
         fingerprint_boot_files: bool = False,
         fingerprint_boot_files_as_tool: bool = False,
@@ -59,7 +58,6 @@ class ContextBuilder:
         self.boot_files = boot_files
         self.boot_files_as_tool = boot_files_as_tool
         self.preserve_turns = preserve_turns
-        self.provider = provider
         self.cache_ttl = cache_ttl
         self._fingerprint_boot_files = fingerprint_boot_files
         self._fingerprint_boot_files_as_tool = fingerprint_boot_files_as_tool

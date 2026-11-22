@@ -82,7 +82,6 @@ def _make_builder(
         agent_os_dir=tmp_path,
         boot_files=["memory/agent/context.md"],
         preserve_turns=8,
-        provider="openrouter",
         cache_ttl=CACHE_TTL,
     )
     builder.reload_boot_files()
