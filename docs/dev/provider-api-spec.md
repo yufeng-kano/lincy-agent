@@ -41,6 +41,7 @@ provider config 類別都在 `src/lincy/core/provider_schema.py`，client 在 `s
 | `enabled=false` 需要 override | 驗證要求有 `provider_overrides.openai_reasoning_effort`；override 存在時優先於 `reasoning.effort` | `OpenAIConfig.validate_reasoning()` + `src/lincy/llm/providers/openai.py` | 本專案規則，非 API 限制 |
 | `reasoning.effort` 值 | config 接受 low/medium/high/xhigh/max 並原樣送成 `reasoning_effort`；`max` 屬 passthrough，OpenAI 官方未列為 Chat Completions effort | `OpenAIReasoningConfig` + `src/lincy/llm/providers/openai.py` | 上游不支援會回 request error；effort 不做 hard gate |
 | reasoning 不提供 `max_tokens` | `OpenAIReasoningConfig` 沒有 `max_tokens` 欄位 | `src/lincy/core/provider_schema.py` | Chat Completions 沒有 reasoning token budget |
+| Vision 宣告 | 能力由 `capabilities.vision` 宣告；頂層 `vision: true` 在載入時報錯，不會被靜默忽略 | `OpenAIConfig._reject_top_level_vision()`、`get_vision()` | `kano_proxy_openai` 沿用 |
 | capabilities 驗證 | 設 `reasoning` 時必須有 `capabilities`；`capabilities.reasoning` 只有 `supports_toggle`，設 `reasoning.enabled` 時必須為 `true` | `OpenAIConfig.validate_reasoning()` | |
 | `max_completion_tokens` 切換 | `use_max_completion_tokens: true` 時，`max_tokens` 改送成 `max_completion_tokens` | `src/lincy/llm/providers/openai.py` | GPT-5+ 必要 |
 | `prompt_cache_retention` | agent `cache.enabled` 且 `cache.ttl: "24h"` 時，組裝層傳 `prompt_cache_retention="24h"` 給 `OpenAIClient`；其他情況送 `null` | `src/lincy/agent/build.py` + `src/lincy/llm/providers/openai.py` | 不走 breakpoint path |

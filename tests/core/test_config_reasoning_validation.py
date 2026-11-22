@@ -564,3 +564,25 @@ def test_load_config_rejects_discord_auto_read_audio_without_audio_agent(
 
     with pytest.raises(SystemExit, match="auto_read_audio is true but agents.audio"):
         config_module.load_config("basic.yaml")
+
+
+def test_openai_style_configs_reject_top_level_vision():
+    """get_vision() reads capabilities.vision; a top-level flag must not be
+    accepted and then ignored."""
+    from pydantic import ValidationError
+
+    from lincy.core.provider_schema import KanoProxyOpenAIConfig, OpenAIConfig
+
+    for cls, provider in ((OpenAIConfig, "openai"), (KanoProxyOpenAIConfig, "kano_proxy_openai")):
+        with pytest.raises(ValidationError, match="capabilities.vision"):
+            cls.model_validate({"provider": provider, "model": "m", "vision": True})
+        ok = cls.model_validate(
+            {
+                "provider": provider,
+                "model": "m",
+                "capabilities": {"vision": True, "reasoning": {"supports_toggle": False}},
+            }
+        )
+        assert ok.get_vision() is True
+        # The loader re-validates dumped configs, so the default must round-trip.
+        assert cls.model_validate(ok.model_dump()).get_vision() is True

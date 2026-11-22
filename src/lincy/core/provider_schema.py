@@ -197,6 +197,18 @@ class OpenAIConfig(LLMProviderConfig):
     capabilities: OpenAICapabilities | None = None
     provider_overrides: dict[str, Any] | None = None
 
+    @model_validator(mode="after")
+    def _reject_top_level_vision(self) -> "OpenAIConfig":
+        # get_vision() reads capabilities.vision, so a top-level vision: true
+        # would be accepted and then ignored. The inherited default (false)
+        # must stay valid: the loader re-validates dumped configs.
+        if self.vision:
+            raise ValueError(
+                "vision is not a top-level field for this provider; "
+                "set capabilities.vision instead"
+            )
+        return self
+
     def validate_reasoning(self, *, source_path: Path) -> "OpenAIConfig":
         reasoning = self.reasoning
         if reasoning is None:
