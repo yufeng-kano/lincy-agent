@@ -29,11 +29,6 @@ const router = createRouter({
       name: 'chat',
       component: () => import('@/pages/ChatPage.vue'),
     },
-    {
-      path: '/settings',
-      name: 'settings',
-      component: () => import('@/pages/SettingsPlaceholder.vue'),
-    },
   ],
 })
 
