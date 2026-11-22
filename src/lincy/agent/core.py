@@ -479,8 +479,16 @@ class AgentCore:
         sender: str | None,
         timestamp: datetime | None,
         turn_metadata: dict[str, object] | None,
+        retry: bool = False,
     ) -> _PreparedTurn:
-        """Append the user input and prepare one responder attempt."""
+        """Append the user input and prepare one responder attempt.
+
+        The single retry after overflow compaction (``retry=True``) goes
+        through the same path against the compacted history, so notes whose
+        earlier lines were compacted away are shown again. Runtime context and
+        timing come from the same turn metadata, so they match the first
+        attempt. The retry skips the extra debug output.
+        """
         debug = self.console.debug
         pre_turn_anchor = len(self.conversation.get_messages())
         self._add_turn_user_entry(
@@ -489,54 +497,16 @@ class AgentCore:
             sender=sender,
             timestamp=timestamp,
             turn_metadata=turn_metadata,
-            debug=debug,
+            debug=debug and not retry,
         )
         messages = self.builder.build(self.conversation)
-        self._debug_latest_user_context(messages, debug=debug)
+        if not retry:
+            self._debug_latest_user_context(messages, debug=debug)
 
         turn_memory_snapshot = _TurnMemorySnapshot(agent_os_dir=self.agent_os_dir)
         turn_anchor = len(self.conversation.get_messages())
         return _PreparedTurn(
             debug=debug,
-            pre_turn_anchor=pre_turn_anchor,
-            turn_metadata=turn_metadata,
-            messages=messages,
-            turn_memory_snapshot=turn_memory_snapshot,
-            turn_anchor=turn_anchor,
-            inbound_kind=_classify_inbound_kind(channel=channel, metadata=turn_metadata),
-        )
-
-    def _prepare_retry_turn_attempt(
-        self,
-        user_input: str,
-        *,
-        channel: str,
-        sender: str | None,
-        timestamp: datetime | None,
-        turn_metadata: dict[str, object] | None,
-    ) -> _PreparedTurn:
-        """Prepare the single retry after overflow compaction.
-
-        Recomputes the overlay through the same path as the first attempt,
-        against the compacted history, so notes whose earlier lines were
-        compacted away are shown again. Runtime context and timing come from
-        the same turn metadata, so they match the first attempt. Skips the
-        extra debug output and keeps the original inbound timestamp.
-        """
-        pre_turn_anchor = len(self.conversation.get_messages())
-        self._add_turn_user_entry(
-            user_input,
-            channel=channel,
-            sender=sender,
-            timestamp=timestamp,
-            turn_metadata=turn_metadata,
-            debug=False,
-        )
-        messages = self.builder.build(self.conversation)
-        turn_memory_snapshot = _TurnMemorySnapshot(agent_os_dir=self.agent_os_dir)
-        turn_anchor = len(self.conversation.get_messages())
-        return _PreparedTurn(
-            debug=self.console.debug,
             pre_turn_anchor=pre_turn_anchor,
             turn_metadata=turn_metadata,
             messages=messages,
@@ -978,12 +948,13 @@ class AgentCore:
             f"{details}{via}; retrying once...",
         )
 
-        retry_prepared = self._prepare_retry_turn_attempt(
+        retry_prepared = self._prepare_turn_attempt(
             user_input,
             channel=channel,
             sender=sender,
             timestamp=timestamp,
             turn_metadata=prepared.turn_metadata,
+            retry=True,
         )
         try:
             final_content = self._execute_turn_attempt(
