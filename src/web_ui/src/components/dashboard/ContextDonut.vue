@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import type { ContextSegment } from '@/api/client'
 import { formatTokens } from '@/lib/format'
-import { CONTEXT_PALETTE } from '@/stores/contextComposition'
+import { CONTEXT_PALETTE, STATIC_PREFIX_KEYS } from '@/stores/contextComposition'
 
 const props = defineProps<{
   segments: ContextSegment[]
@@ -12,7 +12,6 @@ const props = defineProps<{
 // The donut merges history + current_turn into one "Conversation" slice
 // (the sequence bar downstream keeps them separate); everything else maps
 // 1:1 onto a segment, in prompt order, using the palette colors in order.
-const STATIC_PREFIX_KEYS = ['tool_definitions', 'system_prompt', 'boot_core_rules', 'boot_tool_files', 'pinned_context']
 
 interface SliceItem {
   key: string

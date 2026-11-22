@@ -40,7 +40,7 @@ export function pairToolResults(events: AgentUiEvent[]): Map<number, AgentUiEven
 }
 
 /** Subagent labels with at least one tool_call still waiting for its result. */
-export function liveAgents(events: AgentUiEvent[]): Set<string> {
+function liveAgents(events: AgentUiEvent[]): Set<string> {
   const paired = pairToolResults(events)
   const live = new Set<string>()
   for (const event of events) {

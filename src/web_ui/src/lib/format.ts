@@ -15,11 +15,6 @@ export function formatTokens(tokens: number): string {
   return tokens.toLocaleString()
 }
 
-export function formatPercent(value: number | null | undefined): string {
-  if (value == null) return '-'
-  return `${(value * 100).toFixed(1)}%`
-}
-
 export function formatCacheRate(value: number | null | undefined): string {
   if (value == null) return 'unavailable'
   return `${(value * 100).toFixed(1)}%`
@@ -45,7 +40,7 @@ export function formatClockTime(iso: string): string {
 
 /**
  * "provider:model" of the fallback that actually served a request, or null
- * when the primary served it / the record does not say (old sessions).
+ * when the primary served it / the record does not say.
  */
 export function formatServedByFallback(row: Record<string, unknown>): string | null {
   if (row.served_by_fallback !== true) return null
