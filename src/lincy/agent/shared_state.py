@@ -6,18 +6,15 @@ import logging
 import threading
 from dataclasses import dataclass
 from datetime import datetime
-
-from ..timezone_utils import now as tz_now
 from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from ..llm.schema import Message, ToolCall, make_tool_result_message
+from ..timezone_utils import now as tz_now
 
 logger = logging.getLogger(__name__)
 
 _CACHE_VERSION = 1
-_COMMON_GROUND_TOOL_NAME = "_load_common_ground_at_message_time"
 
 
 class SharedEntry(BaseModel):
@@ -42,8 +39,6 @@ class SharedStateCache(BaseModel):
 class SharedStateLoadResult:
     store: "SharedStateStore"
     loaded: bool
-    cache_missing: bool = False
-    cache_corrupt: bool = False
 
 
 class SharedStateStore:
@@ -57,10 +52,6 @@ class SharedStateStore:
         self._cache_path = cache_path
         self._cache = cache or SharedStateCache()
         self._lock = threading.Lock()
-
-    @property
-    def cache_path(self) -> Path:
-        return self._cache_path
 
     def get_current_rev(self, scope_id: str) -> int:
         with self._lock:
@@ -160,56 +151,12 @@ class SharedStateStore:
             text = text[: max(0, max_chars - 3)] + "..."
         return text
 
-    def build_common_ground_synthetic_messages(
-        self,
-        *,
-        scope_id: str,
-        upto_rev: int,
-        current_rev: int,
-        max_entries: int,
-        max_chars: int,
-        max_entry_chars: int,
-        tool_call_id: str = "cg_anchor_0",
-    ) -> tuple[Message, Message] | None:
-        """Build a synthetic assistant+tool pair for common-ground context."""
-        text = self.build_common_ground_text(
-            scope_id=scope_id,
-            upto_rev=upto_rev,
-            current_rev=current_rev,
-            max_entries=max_entries,
-            max_chars=max_chars,
-            max_entry_chars=max_entry_chars,
-        )
-        if not text:
-            return None
-        call_msg = Message(
-            role="assistant",
-            content=None,
-            tool_calls=[
-                ToolCall(
-                    id=tool_call_id,
-                    name=_COMMON_GROUND_TOOL_NAME,
-                    arguments={
-                        "scope_id": scope_id,
-                        "message_time_shared_rev": upto_rev,
-                    },
-                )
-            ],
-        )
-        result_msg = make_tool_result_message(
-            tool_call_id=tool_call_id,
-            name=_COMMON_GROUND_TOOL_NAME,
-            content=text,
-        )
-        return call_msg, result_msg
-
     @classmethod
     def load_or_init(cls, cache_path: Path) -> SharedStateLoadResult:
         if not cache_path.exists():
             return SharedStateLoadResult(
                 store=cls(cache_path, SharedStateCache()),
                 loaded=False,
-                cache_missing=True,
             )
         try:
             cache = SharedStateCache.model_validate_json(cache_path.read_text(encoding="utf-8"))
@@ -222,7 +169,6 @@ class SharedStateStore:
                 return SharedStateLoadResult(
                     store=cls(cache_path, SharedStateCache()),
                     loaded=False,
-                    cache_corrupt=True,
                 )
             return SharedStateLoadResult(store=cls(cache_path, cache), loaded=True)
         except Exception:
@@ -230,10 +176,4 @@ class SharedStateStore:
             return SharedStateLoadResult(
                 store=cls(cache_path, SharedStateCache()),
                 loaded=False,
-                cache_corrupt=True,
             )
-
-
-def load_or_init(cache_path: Path) -> SharedStateLoadResult:
-    """Convenience wrapper used by CLI wiring."""
-    return SharedStateStore.load_or_init(cache_path)

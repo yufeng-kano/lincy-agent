@@ -8,12 +8,12 @@ every request, so earlier turns are never rewritten on the wire.
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from lincy.agent.core import AgentCore, _run_responder
+from lincy.agent.core import AgentCore
+from lincy.agent.responder import _run_responder
 from lincy.agent.note_store import NoteStore
 from lincy.agent.token_telemetry import LatestTokenStatus, TurnTokenUsage
 from lincy.agent.turn_context import TurnContext
@@ -54,6 +54,9 @@ class _NoteMutatingRegistry:
     def has_tool(self, name: str) -> bool:
         return name == "dummy"
 
+    def is_concurrency_safe(self, name: str) -> bool:
+        return False
+
     def execute(self, tool_call: ToolCall) -> ToolResult:
         del tool_call
         self._note_store.update(key="location", value="changed-mid-turn")
@@ -75,7 +78,6 @@ def _make_core(tmp_path: Path) -> tuple[AgentCore, NoteStore, _FakeClient]:
     core.console = MagicMock()
     core.console.debug = False
     core.console.show_tool_use = False
-    core.console.spinner.side_effect = lambda *a, **k: nullcontext()
     core.config = SimpleNamespace(
         context=SimpleNamespace(common_ground=SimpleNamespace(enabled=False)),
         tools=SimpleNamespace(

@@ -1,7 +1,6 @@
-from contextlib import nullcontext
 from unittest.mock import MagicMock
 
-from lincy.agent.core import _run_responder
+from lincy.agent.responder import _run_responder
 from lincy.context.builder import TURN_OVERLAY_METADATA_KEY, ContextBuilder
 from lincy.context.conversation import Conversation
 from lincy.llm.schema import ContentPart, LLMResponse, Message, ToolCall
@@ -66,7 +65,6 @@ def test_run_responder_keeps_stored_common_ground_after_rebuild():
     conversation.add("user", "u", metadata={TURN_OVERLAY_METADATA_KEY: _COMMON_GROUND})
     builder = ContextBuilder(system_prompt="sys")
     console = MagicMock()
-    console.spinner.side_effect = lambda *a, **k: nullcontext()
     console.debug = False
     console.show_tool_use = False
     registry = _FakeRegistry()
@@ -122,7 +120,6 @@ def test_run_responder_shows_thinking_block_with_char_count_for_tool_loop():
     conversation = Conversation()
     builder = _FakeBuilder()
     console = MagicMock()
-    console.spinner.side_effect = lambda *a, **k: nullcontext()
     console.debug = False
     console.show_tool_use = False
     registry = _FakeRegistry()
@@ -172,7 +169,6 @@ def test_run_responder_advances_cache_breakpoint_within_same_turn():
     builder = ContextBuilder(system_prompt="sys", cache_ttl="1h")
     client = _CacheClient()
     console = MagicMock()
-    console.spinner.side_effect = lambda *a, **k: nullcontext()
     console.debug = False
     console.show_tool_use = False
     registry = _FakeRegistry()

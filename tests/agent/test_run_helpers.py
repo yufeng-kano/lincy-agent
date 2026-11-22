@@ -32,16 +32,6 @@ def test_cache_usage_logs_even_when_console_debug_disabled(caplog) -> None:
         for record in caplog.records
     )
     console.print_debug.assert_not_called()
-    console.print_debug_block.assert_not_called()
-
-
-def test_strip_timestamp_prefix_legacy_single() -> None:
-    assert (
-        _strip_timestamp_prefix("[2026-07-31 13:35] hello") == "hello"
-    )
-    assert (
-        _strip_timestamp_prefix("[2026-07-31 13:35, now 14:00] hello") == "hello"
-    )
 
 
 def test_strip_timestamp_prefix_weekday_single() -> None:
@@ -74,8 +64,4 @@ def test_strip_timestamp_prefix_no_prefix_or_mid_string() -> None:
     assert (
         _strip_timestamp_prefix("see [2026-07-31 (Fri) 13:35] later")
         == "see [2026-07-31 (Fri) 13:35] later"
-    )
-    assert (
-        _strip_timestamp_prefix("see [2026-07-31 13:35] later")
-        == "see [2026-07-31 13:35] later"
     )

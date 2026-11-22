@@ -79,24 +79,6 @@ from ..tools.security import is_memory_write_shell_command
 
 logger = logging.getLogger(__name__)
 
-# These tools render their own progress, so a responder spinner obscures it.
-SPINNER_SUPPRESSED_TOOLS = frozenset({"gui_task"})
-
-
-def should_skip_tool_spinner(name: str, arguments: dict[str, object], *, show_tool_use: bool) -> bool:
-    """Return whether a tool owns its execution progress display."""
-    if name in SPINNER_SUPPRESSED_TOOLS:
-        return True
-    if name != "execute_shell" or not show_tool_use:
-        return False
-    command = arguments.get("command")
-    if not isinstance(command, str):
-        return False
-    from ..tools import is_claude_code_stream_json_command
-
-    return is_claude_code_stream_json_command(command)
-
-
 def resolve_memory_path(raw: str, agent_os_dir: Path) -> Path | None:
     """Resolve a path only when it stays within the agent memory directory."""
     normalized = raw.strip().replace("\\", "/")

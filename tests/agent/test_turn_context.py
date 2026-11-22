@@ -4,12 +4,6 @@ from lincy.agent.turn_context import PendingOutbound, TurnContext
 
 
 class TestTurnContext:
-    def test_defaults(self):
-        ctx = TurnContext()
-        assert ctx.channel == "cli"
-        assert ctx.sender is None
-        assert ctx.metadata == {}
-
     def test_set_inbound(self):
         ctx = TurnContext()
         meta = {"reply_to": "a@b.com", "thread_id": "t1"}

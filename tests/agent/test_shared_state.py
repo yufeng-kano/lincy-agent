@@ -57,30 +57,3 @@ def test_build_common_ground_text_filters_by_anchor_and_limits_entries(tmp_path)
     assert "message 4" not in text
     assert "message 5" not in text
 
-
-def test_build_common_ground_synthetic_messages_returns_assistant_tool_pair(tmp_path):
-    store = SharedStateStore(tmp_path / "shared_state.json")
-    store.record_shared_outbound(
-        scope_id="discord:dm:idksilver",
-        channel="discord",
-        recipient="老公",
-        body="三視圖報價",
-    )
-    pair = store.build_common_ground_synthetic_messages(
-        scope_id="discord:dm:idksilver",
-        upto_rev=1,
-        current_rev=2,
-        max_entries=8,
-        max_chars=2000,
-        max_entry_chars=100,
-    )
-    assert pair is not None
-    call_msg, tool_msg = pair
-    assert call_msg.role == "assistant"
-    assert call_msg.tool_calls
-    assert call_msg.tool_calls[0].name == "_load_common_ground_at_message_time"
-    assert tool_msg.role == "tool"
-    assert tool_msg.name == "_load_common_ground_at_message_time"
-    assert isinstance(tool_msg.content, str)
-    assert "三視圖報價" in tool_msg.content
-

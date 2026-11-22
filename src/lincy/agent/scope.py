@@ -49,14 +49,6 @@ def _gmail_inbound_scope(msg: InboundMessage) -> str | None:
     return None
 
 
-def _line_inbound_scope(msg: InboundMessage) -> str | None:
-    meta = msg.metadata or {}
-    contact = _norm(meta.get("reply_to")) or _norm(msg.sender)
-    if contact is None:
-        return None
-    return f"line:chat:{contact}"
-
-
 def scope_for_inbound(msg: InboundMessage) -> str | None:
     """Resolve a stable common-ground scope for an inbound queue message."""
     channel = _norm(msg.channel)
@@ -66,8 +58,6 @@ def scope_for_inbound(msg: InboundMessage) -> str | None:
         return _discord_inbound_scope(msg)
     if channel == "gmail":
         return _gmail_inbound_scope(msg)
-    if channel == "line":
-        return _line_inbound_scope(msg)
     return None
 
 
@@ -132,16 +122,6 @@ def scope_for_send_message_call(
         if to is not None:
             return f"discord:dm:{to.strip()}"
         return None
-
-    if ch == "line":
-        contact = _norm(metadata.get("reply_to"))
-        if contact is None and inbound_channel == "line":
-            contact = _norm(inbound_meta.get("reply_to")) or _norm(inbound_sender)
-        if contact is None and to is not None:
-            contact = _norm(to)
-        if contact is None:
-            return None
-        return f"line:chat:{contact}"
 
     return None
 

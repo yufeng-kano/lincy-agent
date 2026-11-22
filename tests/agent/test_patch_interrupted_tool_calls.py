@@ -1,6 +1,6 @@
 """Tests for _patch_interrupted_tool_calls."""
 
-from lincy.agent.core import _patch_interrupted_tool_calls
+from lincy.agent.turn_runtime import _patch_interrupted_tool_calls
 from lincy.context import Conversation
 from lincy.llm.schema import ToolCall
 

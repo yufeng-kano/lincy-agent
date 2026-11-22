@@ -27,7 +27,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from lincy.agent.responder import _advance_responder_cache_breakpoint
+from lincy.context.cache_breakpoints import advance_cache_breakpoint as _advance_responder_cache_breakpoint
 from lincy.context.builder import ContextBuilder
 from lincy.context.conversation import Conversation
 from lincy.core.config import resolve_llm_config

@@ -1,7 +1,5 @@
 """Tests for isolated side-channel tool calls."""
 
-from contextlib import nullcontext
-
 from lincy.agent.side_channel import run_side_channel_tool_loop
 from lincy.llm.schema import LLMResponse, Message, ToolCall, ToolDefinition
 from lincy.tools.registry import ToolResult
@@ -27,10 +25,6 @@ class _RetryingClient:
 
 
 class _Console:
-    def spinner(self, text=None):
-        del text
-        return nullcontext()
-
     def print_tool_call(self, tool_call) -> None:
         del tool_call
 

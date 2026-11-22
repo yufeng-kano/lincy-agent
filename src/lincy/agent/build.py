@@ -53,7 +53,6 @@ from .queue import PersistentPriorityQueue
 from .schema import InboundMessage
 from .scope import DEFAULT_SCOPE_RESOLVER
 from .shared_state import SharedStateStore
-from .shared_state import load_or_init as load_shared_state_cache
 from .shared_state_replay import rebuild_shared_state_from_sessions
 from .thread_registry import ThreadRegistry
 from .tool_setup import setup_tools, validate_excluded_tools
@@ -206,9 +205,6 @@ class _Handle:
         self._stopping.set()
         self._core.request_restart()
 
-    def token_status(self) -> str:
-        return self._core.get_token_status_text()
-
     def shell_sessions(self) -> list[dict]:
         return self._shell.list_sessions()
 
@@ -242,7 +238,7 @@ class _Startup:
     conversation: Conversation
     resumed_message_count: int
     repaired_tool_calls: int
-    shared_state_store: SharedStateStore | None
+    shared_state_store: SharedStateStore
     rebuild_shared_state: bool
     handle: _Handle
 
@@ -337,7 +333,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
 
     debug = config.ui.debug
     console.set_debug(debug)
-    console.set_current_user(user_id)
     console.set_show_tool_use(config.ui.show_tool_use)
     # Surface LLM retry attempts in normal UI (not only debug mode).
     _install_llm_retry_ui_handler(console)
@@ -374,8 +369,8 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
                 client,
                 sink=session_mgr,
                 client_label=session_debug_label,
-                provider=getattr(agent_config.llm, "provider", None),
-                model=getattr(agent_config.llm, "model", None),
+                provider=agent_config.llm.provider,
+                model=agent_config.llm.model,
             )
         return client
 
@@ -383,7 +378,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         """Breakpoint marker for a sub-agent loop, None when caching is off."""
         return build_cache_control(
             resolve_breakpoint_cache_ttl(
-                provider=getattr(agent_config.llm, "provider", ""),
+                provider=agent_config.llm.provider,
                 enabled=agent_config.cache.enabled,
                 configured_ttl=agent_config.cache.ttl,
             )
@@ -392,7 +387,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
     def _subagent_cache_tool_results(agent_config) -> bool:
         """True when every candidate's adapter renders tool-result breakpoints."""
         return all(
-            getattr(llm_config, "provider", "") in TOOL_RESULT_BREAKPOINT_PROVIDERS
+            llm_config.provider in TOOL_RESULT_BREAKPOINT_PROVIDERS
             for llm_config in (agent_config.llm, *agent_config.llm_fallbacks)
         )
 
@@ -429,7 +424,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         session_debug_label="brain",
     )
     memory_sync_client = None
-    if getattr(brain_agent_config.llm, "provider", "") == "openrouter":
+    if brain_agent_config.llm.provider == "openrouter":
         memory_sync_client = _build_subagent_client(
             "memory_sync",
             brain_agent_config,
@@ -474,9 +469,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
     if config.maintenance.curate.enabled and config.agents.get("worker") is None:
         logger.warning("Memory curation is enabled but agents.worker is missing")
 
-    timezone = config.app.timezone
-    console.set_timezone(timezone)
-
     state_dir = agent_os_dir / "state"
 
     from .note_store import NoteStore
@@ -485,12 +477,9 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
     task_store = TaskStore(state_dir)
     note_store = NoteStore(state_dir)
 
-    shared_state_store = None
-    rebuild_shared_state = False
-    if config.context.common_ground.enabled:
-        load_result = load_shared_state_cache(state_dir / "shared_state.json")
-        shared_state_store = load_result.store
-        rebuild_shared_state = not load_result.loaded
+    load_result = SharedStateStore.load_or_init(state_dir / "shared_state.json")
+    shared_state_store = load_result.store
+    rebuild_shared_state = not load_result.loaded
 
     repaired_tool_calls = 0
     resumed_message_count = 0
@@ -840,8 +829,8 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
             cache_control=_subagent_cache_control(worker_config),
             cache_tool_results=_subagent_cache_tool_results(worker_config),
             sink=session_mgr,
-            provider=getattr(worker_config.llm, "provider", None),
-            model=getattr(worker_config.llm, "model", None),
+            provider=worker_config.llm.provider,
+            model=worker_config.llm.model,
             ui_console=console,
             tool_overrides=worker_overrides,
             extra_tools=worker_extra_tools,
@@ -890,7 +879,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         recall_agent=recall_agent_instance,
         ui_debug=debug,
         ui_show_tool_use=config.ui.show_tool_use,
-        ui_timezone=timezone,
         task_store=task_store,
         note_store=note_store,
     )

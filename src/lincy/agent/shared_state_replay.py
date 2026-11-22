@@ -5,12 +5,11 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-
-from ..timezone_utils import now as tz_now
 from pathlib import Path
 from typing import Any
 
 from ..session.schema import SessionEntry
+from ..timezone_utils import now as tz_now
 from .scope import DEFAULT_SCOPE_RESOLVER, ScopeResolver
 from .shared_state import SharedStateStore
 
@@ -21,9 +20,7 @@ logger = logging.getLogger(__name__)
 class SharedStateReplayStats:
     sessions_scanned: int = 0
     entries_scanned: int = 0
-    send_message_calls_seen: int = 0
     send_message_successes_replayed: int = 0
-    errors: int = 0
 
 
 @dataclass
@@ -32,18 +29,6 @@ class _PendingSend:
     inbound_channel: str | None
     inbound_sender: str | None
     inbound_metadata: dict[str, Any] | None
-
-
-def _extract_send_bodies(args: dict[str, Any], channel: str) -> list[str] | None:
-    """Extract effective outbound body from send_message args.
-
-    Replay is best-effort: routing metadata is inferred from persisted args.
-    """
-    del channel  # unused after segments removal
-    body = args.get("body")
-    if isinstance(body, str) and body.strip():
-        return [body]
-    return None
 
 
 def rebuild_shared_state_from_sessions(
@@ -65,7 +50,6 @@ def rebuild_shared_state_from_sessions(
         try:
             _replay_session_file(jsonl, store=store, scope_resolver=scope_resolver, stats=stats)
         except Exception:
-            stats.errors += 1
             logger.warning("shared_state replay failed for %s", jsonl, exc_info=True)
     return stats
 
@@ -89,7 +73,6 @@ def _replay_session_file(
         try:
             entry = SessionEntry.model_validate_json(line)
         except Exception:
-            stats.errors += 1
             continue
         stats.entries_scanned += 1
 
@@ -104,7 +87,6 @@ def _replay_session_file(
             for tc in entry.tool_calls:
                 if tc.name != "send_message":
                     continue
-                stats.send_message_calls_seen += 1
                 pending[tc.id] = _PendingSend(
                     args=dict(tc.arguments),
                     inbound_channel=current_inbound_channel,
@@ -128,8 +110,8 @@ def _replay_session_file(
             continue
         args = pending_call.args
         channel = str(args.get("channel") or "").strip()
-        bodies = _extract_send_bodies(args, channel)
-        if not channel or not isinstance(bodies, list) or not bodies:
+        body = args.get("body")
+        if not channel or not isinstance(body, str) or not body.strip():
             continue
         scope_id = scope_resolver.outbound(
             channel=channel,
@@ -143,14 +125,13 @@ def _replay_session_file(
             continue
         ts = entry.timestamp if isinstance(entry.timestamp, datetime) else tz_now()
         recipient = args.get("to") if isinstance(args.get("to"), str) else pending_call.inbound_sender
-        for body in bodies:
-            store.record_shared_outbound(
-                scope_id=scope_id,
-                channel=channel,
-                recipient=recipient,
-                body=body,
-                ts=ts,
-            )
+        store.record_shared_outbound(
+            scope_id=scope_id,
+            channel=channel,
+            recipient=recipient,
+            body=body,
+            ts=ts,
+        )
         stats.send_message_successes_replayed += 1
 
 
@@ -185,6 +166,4 @@ def _reconstruct_send_metadata(
             metadata["reply_to"] = to
         if "reply_to_message" in args and args.get("reply_to_message") is not None:
             metadata["message_id"] = args.get("reply_to_message")
-    elif channel == "line":
-        metadata["reply_to"] = to
     return metadata

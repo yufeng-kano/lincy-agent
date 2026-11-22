@@ -1,9 +1,8 @@
 """Tests for folding fresher same-conversation inbound into the running turn."""
 
-from contextlib import nullcontext
 from unittest.mock import MagicMock
 
-from lincy.agent.core import _run_responder
+from lincy.agent.responder import _run_responder
 from lincy.context.conversation import Conversation
 from lincy.llm.schema import LLMResponse, Message, ToolCall, ToolDefinition
 from lincy.tools.registry import ToolRegistry
@@ -43,7 +42,6 @@ def _make_registry(tool_names: list[str]) -> ToolRegistry:
 
 def _console():
     console = MagicMock()
-    console.spinner.side_effect = lambda *a, **k: nullcontext()
     console.debug = False
     console.show_tool_use = False
     return console
