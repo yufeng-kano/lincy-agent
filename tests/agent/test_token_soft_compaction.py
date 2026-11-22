@@ -48,7 +48,7 @@ def _make_core(tmp_path, *, provider: str, preserve_turns: int = 2, soft_limit: 
     core.config = SimpleNamespace(
         app=SimpleNamespace(timezone="UTC+8"),
         context=SimpleNamespace(
-            common_ground=SimpleNamespace(enabled=False),
+            common_ground=SimpleNamespace(),
             preserve_turns=preserve_turns,
             soft_max_prompt_tokens=soft_limit,
         ),
@@ -376,7 +376,6 @@ def test_prepare_turn_attempt_reuses_common_ground_rev_for_turn_debug(tmp_path):
     core = _make_core(tmp_path, provider="openrouter")
     core.console.debug = True
     core.config.context.common_ground = SimpleNamespace(
-        enabled=True,
         max_entries=10,
         max_chars=4000,
         max_entry_chars=1000,

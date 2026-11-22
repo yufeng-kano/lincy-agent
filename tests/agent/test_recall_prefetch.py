@@ -51,7 +51,7 @@ def _make_core(tmp_path: Path, recall_agent) -> AgentCore:
     core.console.debug = False
     core.config = SimpleNamespace(
         context=SimpleNamespace(
-            common_ground=SimpleNamespace(enabled=False),
+            common_ground=SimpleNamespace(),
             boot_files=["memory/agent/long-term.md"],
             boot_files_as_tool=["memory/agent/temp-memory.md"],
         ),
