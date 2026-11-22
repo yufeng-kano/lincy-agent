@@ -39,7 +39,6 @@ context:
   # when a queued inbound message is processed after this scope's shared context changed,
   # inject a synthetic tool-result block describing what was already shared at message time.
   common_ground:
-    enabled: true
     max_entries: 8 # most recent shared messages to include (still filtered by rev<=anchor)
     max_chars: 800 # char budget for the injected common-ground block
     max_entry_chars: 100 # per-entry body truncation before block assembly
@@ -58,7 +57,6 @@ maintenance:
     preserve_turns: 4
   backup:
     enabled: true
-    interval_minutes: 300
     retention_minutes: 1440
   session_file_cleanup:
     enabled: true
@@ -96,7 +94,7 @@ channels:
     ignore_users: []
     guild_review_interval_seconds: 60
     mention_context_messages: 20 # messages fetched before each tag in a mention_only channel; 0 = off
-    presence_mode: auto # off | auto | keep_online (auto only bumps online)
+    presence_mode: auto # off | auto (bumps the account to online, never to idle/offline)
     presence_refresh_seconds: 90 # refresh Discord presence periodically
     auto_download_attachment_max_mb: 25
     auto_read_images: true
@@ -113,8 +111,6 @@ channels:
 # Autonomous heartbeat
 heartbeat:
   enabled: true
-  enqueue_startup: false # default false; true to enqueue immediate [STARTUP] on launch
-  enqueue_upgrade_notice: true # default true; enqueue kernel upgrade summary even when startup heartbeat is disabled
   interval: "35m-55m" # format: "<n>[m|h]-<n>[m|h]", e.g. "3m-5m", "2h-5h", "1h-30m"
   # interval: "1h-30m"
   quiet_hours: # suppress heartbeat during these windows (local time)
@@ -215,7 +211,6 @@ tools:
     api_key_env: TAVILY_API_KEY
     default_max_results: 5
     max_results_limit: 5
-    include_raw_content: false # raw page text can explode prompt size
   web_fetch:
     enabled: true
     timeout: 60
@@ -223,7 +218,6 @@ tools:
     max_response_chars: 100000
     max_response_bytes: 10485760 # 10 MB
     user_agent: "chat-agent-web-fetch/1.0"
-    allow_private_hosts: false
     summarize_with_llm: true
   memory_sync:
     max_retries: 1 # state-file refresh runs pre-compaction, pre-sleep and at maintenance only
@@ -352,7 +346,6 @@ agents:
     llm_request_timeout: 600
     llm_transient_retries: 20
     max_steps: 50 # 每次 gui_task 呼叫的步數上限，用完回 [GUI PAUSED]（可帶 session_id 續跑）
-    allow_wait_tool: false # false = disable wait tool
     step_delay_min: 0.1 # min forced delay (sec) after each tool step
     step_delay_max: 0.3 # max forced delay (sec); random in [min, max]
     lock_wait_seconds: 300 # gui_task 等待另一個 GUI 任務釋放鎖的上限（秒），逾時回 [GUI BUSY]

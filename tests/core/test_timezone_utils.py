@@ -1,12 +1,11 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from lincy.timezone_utils import (
     configure_runtime_timezone,
     configure,
-    get_spec,
     get_tz,
     localise,
     now,
@@ -62,7 +61,7 @@ def test_configure_runtime_timezone_sets_process_env(monkeypatch):
     assert tz_env == "<UTC+8>-8"
     assert os.environ["TZ"] == "<UTC+8>-8"
     assert calls == [True]
-    assert get_spec() == "UTC+8"
+    assert get_tz().utcoffset(None) == timedelta(hours=8)
 
 
 # ------------------------------------------------------------------
@@ -73,8 +72,7 @@ def test_configure_runtime_timezone_sets_process_env(monkeypatch):
 def test_configure_and_get_tz():
     """configure() was already called by conftest; verify get_tz() works."""
     tz = get_tz()
-    assert tz is not None
-    assert get_spec() == "UTC+8"
+    assert tz.utcoffset(None) == timedelta(hours=8)
 
 
 def test_now_returns_aware_in_app_tz():
@@ -108,7 +106,7 @@ def test_reconfigure_changes_timezone():
     """configure() can be called again (e.g. in tests) to change timezone."""
     configure("UTC+9")
     try:
-        assert get_spec() == "UTC+9"
+        assert get_tz().utcoffset(None) == timedelta(hours=9)
         utc_dt = datetime(2026, 3, 1, 8, 0, tzinfo=timezone.utc)
         assert localise(utc_dt).strftime("%H:%M") == "17:00"
     finally:

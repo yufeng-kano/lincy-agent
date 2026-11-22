@@ -373,7 +373,7 @@ class AgentCore:
         """
         timestamp = timestamp or tz_now()
         common_ground, common_ground_debug = _build_common_ground_text(
-            shared_state_store=getattr(self, "shared_state_store", None),
+            shared_state_store=self.shared_state_store,
             config=self.config,
             turn_metadata=turn_metadata,
             console=self.console,
@@ -1209,7 +1209,7 @@ class AgentCore:
         a restart would otherwise forget the user turns it covers. Backup
         and session cleanup stay with the daily maintenance window.
         """
-        if getattr(self, "registry", None) is not None:
+        if self.registry is not None:
             self._settle_state_file_debt(label="Exit")
         if self.session_mgr is not None:
             self.session_mgr.finalize("completed")
@@ -1605,8 +1605,8 @@ class AgentCore:
         if self._queue is None:
             raise RuntimeError("No queue configured; call AgentCore with queue=...")
         if isinstance(msg, InboundMessage):
-            shared_state_store = getattr(self, "shared_state_store", None)
-            scope_resolver = getattr(self, "scope_resolver", None)
+            shared_state_store = self.shared_state_store
+            scope_resolver = self.scope_resolver
             if shared_state_store is not None and scope_resolver is not None:
                 scope_id = scope_resolver.inbound(msg)
                 if scope_id:

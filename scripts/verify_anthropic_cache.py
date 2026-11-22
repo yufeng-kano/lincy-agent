@@ -80,11 +80,9 @@ def _write_boot_files(tmp_path: Path) -> None:
 def _make_builder(tmp_path: Path) -> ContextBuilder:
     builder = ContextBuilder(
         system_prompt="You are a concise test assistant. " + SYSTEM_FILLER,
-        timezone="Asia/Taipei",
         agent_os_dir=tmp_path,
         boot_files=["memory/agent/context.md"],
         preserve_turns=8,
-        provider="anthropic",
         cache_ttl=CACHE_TTL,
     )
     builder.reload_boot_files()

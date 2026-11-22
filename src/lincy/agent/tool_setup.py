@@ -86,8 +86,6 @@ def resolve_memory_path(raw: str, agent_os_dir: Path) -> Path | None:
         normalized = normalized[2:]
     if normalized == "memory" or normalized.startswith("memory/"):
         candidate = agent_os_dir / normalized
-    elif normalized.startswith(".agent/memory/"):
-        candidate = agent_os_dir / normalized.removeprefix(".agent/")
     else:
         candidate = Path(raw)
         if not candidate.is_absolute():

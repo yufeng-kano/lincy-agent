@@ -34,7 +34,6 @@ from .skill_governance import (
 from .ui_event_console import AgentUiPort
 
 logger = logging.getLogger(__name__)
-_STATE_COMMIT_TOOLS = frozenset({"agent_note", "memory_edit", "schedule_action"})
 _READ_ONLY_STATE_TOOL_ACTIONS = {
     "agent_note": frozenset({"list"}),
     "schedule_action": frozenset({"list"}),

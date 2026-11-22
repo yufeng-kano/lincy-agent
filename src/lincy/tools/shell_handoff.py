@@ -36,7 +36,6 @@ class CompiledShellHandoffRule:
     id: str
     outcome: str
     any_text: tuple[re.Pattern[str], ...]
-    all_text: tuple[re.Pattern[str], ...]
     require_url: bool
     prompt_suffix: tuple[str, ...]
     process_alive: bool | None
@@ -48,7 +47,6 @@ class CompiledShellHandoffRule:
             id=rule.id,
             outcome=rule.outcome,
             any_text=tuple(re.compile(pattern) for pattern in rule.any_text),
-            all_text=tuple(re.compile(pattern) for pattern in rule.all_text),
             require_url=rule.require_url,
             prompt_suffix=tuple(rule.prompt_suffix),
             process_alive=rule.process_alive,
@@ -69,8 +67,6 @@ class CompiledShellHandoffRule:
 
         tail_text = observation.tail_text
         if self.any_text and not any(pattern.search(tail_text) for pattern in self.any_text):
-            return False
-        if self.all_text and not all(pattern.search(tail_text) for pattern in self.all_text):
             return False
         if self.prompt_suffix:
             stripped = observation.last_line.rstrip()

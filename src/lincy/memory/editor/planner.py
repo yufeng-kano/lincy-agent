@@ -91,7 +91,6 @@ class MemoryEditPlanner:
         self.supports_response_schema = supports_response_schema
         self.parse_retries = max(0, parse_retries)
         self.parse_retry_prompt = parse_retry_prompt or _DEFAULT_PARSE_RETRY_PROMPT
-        self.last_raw_response: str | None = None
 
     @llm_session("memory_editor")
     def plan(
@@ -137,7 +136,6 @@ class MemoryEditPlanner:
                     raw = self.client.chat(review_messages, response_schema=_PLAN_SCHEMA)
                 else:
                     raw = self.client.chat(review_messages)
-                self.last_raw_response = raw
                 parsed = self._parse_response(raw)
                 if parsed is not None:
                     return parsed

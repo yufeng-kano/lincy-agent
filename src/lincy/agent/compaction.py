@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import logging
 from typing import Literal
 
+from ..context.builder import _RENDERED_STATIC_METADATA_KEY
 from ..context.conversation import split_turns
 from ..llm.schema import Message
 from ..session.schema import SessionEntry
@@ -13,7 +14,6 @@ from ..session.schema import SessionEntry
 logger = logging.getLogger(__name__)
 
 CompactionSource = Literal["compactor", "local", "local_fallback"]
-_RENDERED_STATIC_METADATA_KEY = "rendered_static"
 
 
 @dataclass(frozen=True)

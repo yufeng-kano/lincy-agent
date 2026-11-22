@@ -138,6 +138,18 @@ class TestFinalize:
         )
         assert meta.status == "exited"
 
+    def test_manual_compact_session_stays_listed(self, mgr: SessionManager):
+        # run_manual_compact finalizes the old session as "compacted" and
+        # starts a new one; the old one must still load for resume and the
+        # dashboard.
+        old = mgr.create("alice", "Alice")
+        mgr.finalize("compacted")
+        new = mgr.create("alice", "Alice")
+
+        listed = {meta.session_id: meta.status for meta in mgr.list_recent("alice")}
+
+        assert listed == {old: "compacted", new: "active"}
+
 
 class TestListRecent:
     def test_empty(self, mgr: SessionManager):
@@ -275,7 +287,7 @@ class TestDebugArtifacts:
             turn_metadata=None,
         )
         mgr.record_compaction(
-            source="codex_remote",
+            source="compactor",
             trigger="soft_limit",
             removed_messages=7,
             fallback=False,
@@ -297,7 +309,7 @@ class TestDebugArtifacts:
         turn = SessionTurnRecord.model_validate_json(
             turn_path.read_text(encoding="utf-8").strip().splitlines()[-1]
         )
-        assert turn.compaction_source == "codex_remote"
+        assert turn.compaction_source == "compactor"
         assert turn.compaction_trigger == "soft_limit"
         assert turn.compacted_messages_removed == 7
         assert turn.compaction_fallback is False
@@ -310,7 +322,7 @@ class TestDebugArtifacts:
         ]
         compaction_event = next(event for event in events if event["kind"] == "compaction")
         assert compaction_event["data"] == {
-            "source": "codex_remote",
+            "source": "compactor",
             "trigger": "soft_limit",
             "removed_messages": 7,
             "fallback": False,
@@ -446,9 +458,9 @@ class TestDebugArtifacts:
             response=LLMResponse(content="ok", tool_calls=[]),
             latency_ms=120,
             served=ServedCandidate(
-                provider="heyroute",
-                model="deepseek-v3",
-                label="heyroute:deepseek-v3",
+                provider="anthropic",
+                model="claude-opus-5",
+                label="anthropic:claude-opus-5",
                 index=1,
             ),
         )
@@ -460,8 +472,8 @@ class TestDebugArtifacts:
         # The intended profile stays untouched; the served fields are additive.
         assert response.provider == "kano_proxy"
         assert response.model == "brain-agent"
-        assert response.served_provider == "heyroute"
-        assert response.served_model == "deepseek-v3"
+        assert response.served_provider == "anthropic"
+        assert response.served_model == "claude-opus-5"
         assert response.served_candidate_index == 1
 
         event_path = sessions_dir / sid / "events.jsonl"
@@ -471,7 +483,7 @@ class TestDebugArtifacts:
             if line.strip()
         ]
         response_event = next(e for e in events if e["kind"] == "llm_response")
-        assert response_event["data"]["served_provider"] == "heyroute"
+        assert response_event["data"]["served_provider"] == "anthropic"
         assert response_event["data"]["served_candidate_index"] == 1
 
     def test_text_response_record_keeps_reported_usage_out_of_the_turn(

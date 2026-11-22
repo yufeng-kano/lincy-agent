@@ -3,12 +3,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ..json_store import load_json
 from ..llm.base import Message
 from ..llm.schema import ContentPart, ToolCall, make_tool_result_message
 from ..timezone_utils import format_local_stamp
 from .cache_breakpoints import build_cache_control
 from .conversation import Conversation
+from .pinned_context import list_pinned_paths
 
 _TOOL_BOOT_CALL_ID = "boot_ctx_0"
 _TOOL_BOOT_NAME = "read_startup_context"
@@ -82,7 +82,7 @@ class ContextBuilder:
             self.boot_files_as_tool,
         )
         self._pinned_segments = self._read_file_segments(
-            self._load_pinned_paths(),
+            list_pinned_paths(self.agent_os_dir) if self.agent_os_dir else [],
         )
 
     def clear_render_cache(self) -> None:
@@ -249,21 +249,6 @@ class ContextBuilder:
                 content = "[File not found]"
             segments.append((rel_path, content))
         return segments
-
-    def _load_pinned_paths(self) -> list[str] | None:
-        """Load pinned context paths from the registry file.
-
-        A corrupt registry logs a warning (via load_json) instead of
-        silently dropping every pinned file from the prompt.
-        """
-        if not self.agent_os_dir:
-            return None
-        registry = self.agent_os_dir / "state" / "pinned_context.json"
-        if not registry.exists():
-            return None
-        data = load_json(registry, default={})
-        pins = data.get("pins", []) if isinstance(data, dict) else []
-        return [p["path"] for p in pins if isinstance(p, dict) and p.get("path")]
 
     @staticmethod
     def _build_synthetic_file_messages(

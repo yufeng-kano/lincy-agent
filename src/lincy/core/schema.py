@@ -39,7 +39,6 @@ class ShellHandoffRuleConfig(StrictConfigModel):
     id: str
     outcome: Literal["waiting_external_action", "waiting_user_input"]
     any_text: list[str] = Field(default_factory=list)
-    all_text: list[str] = Field(default_factory=list)
     require_url: bool = False
     prompt_suffix: list[str] = Field(default_factory=list)
     process_alive: bool | None = None
@@ -53,7 +52,7 @@ class ShellHandoffRuleConfig(StrictConfigModel):
             raise ValueError("id must not be empty")
         return cleaned
 
-    @field_validator("any_text", "all_text")
+    @field_validator("any_text")
     @classmethod
     def validate_regex_list(cls, value: list[str]) -> list[str]:
         for pattern in value:
@@ -77,7 +76,6 @@ class ShellHandoffRuleConfig(StrictConfigModel):
     def validate_matchers_present(self) -> "ShellHandoffRuleConfig":
         if (
             not self.any_text
-            and not self.all_text
             and not self.require_url
             and not self.prompt_suffix
             and self.process_alive is None
@@ -153,7 +151,6 @@ class WebSearchConfig(StrictConfigModel):
     api_key_env: str = "TAVILY_API_KEY"
     default_max_results: int = Field(default=5, ge=1)
     max_results_limit: int = Field(default=5, ge=1)
-    include_raw_content: bool = False
 
 
 class WebFetchConfig(StrictConfigModel):
@@ -165,7 +162,6 @@ class WebFetchConfig(StrictConfigModel):
     max_response_chars: int = Field(default=100_000, ge=200)
     max_response_bytes: int = Field(default=10 * 1024 * 1024, ge=1024)
     user_agent: str = "chat-agent-web-fetch/1.0"
-    allow_private_hosts: bool = False
     summarize_with_llm: bool = True
 
 
@@ -326,7 +322,6 @@ class AgentConfig(StrictConfigModel):
     post_parse_retries: int = Field(default=1, ge=0)
     # GUI manager specific
     max_steps: int = Field(default=20, ge=1)
-    allow_wait_tool: bool = True
     step_delay_min: float = Field(default=0.0, ge=0.0, le=10.0)
     step_delay_max: float = Field(default=0.0, ge=0.0, le=10.0)
     lock_wait_seconds: int = Field(default=300, ge=1)
@@ -363,7 +358,6 @@ class MemoryBackupConfig(StrictConfigModel):
     """Periodic memory backup configuration."""
 
     enabled: bool = True
-    interval_minutes: int = Field(default=30, ge=1)
     retention_minutes: int = Field(default=1440, ge=1)
 
 
@@ -439,7 +433,6 @@ class ContextConfig(StrictConfigModel):
     class CommonGroundConfig(StrictConfigModel):
         """Time-anchored common-ground injection settings."""
 
-        enabled: bool = True
         max_entries: int = Field(default=8, ge=1)
         max_chars: int = Field(default=1200, ge=100)
         max_entry_chars: int = Field(default=160, ge=20)
@@ -515,7 +508,7 @@ class DiscordChannelConfig(StrictConfigModel):
     send_typing_cps_max: float = Field(default=26.0, gt=0)
     send_delay_char_max: float = Field(default=8.0, ge=0)
     send_delay_total_max: float = Field(default=20.0, ge=0)
-    presence_mode: str = Field(default="auto", pattern=r"^(off|auto|keep_online)$")
+    presence_mode: str = Field(default="auto", pattern=r"^(off|auto)$")
     presence_refresh_seconds: int = Field(default=90, ge=10, le=600)
     auto_download_attachment_max_mb: int = Field(default=25, ge=1, le=200)
     auto_read_images: bool = True
@@ -619,10 +612,6 @@ class HeartbeatConfig(StrictConfigModel):
     """Autonomous heartbeat configuration."""
 
     enabled: bool = False
-    # Whether to enqueue an immediate [STARTUP] system wake-up on process start.
-    enqueue_startup: bool = False
-    # Whether to enqueue kernel upgrade summaries as one-shot system notices.
-    enqueue_upgrade_notice: bool = True
     # Supports hours (h) or minutes (m), e.g. "2h-5h", "30m-90m"
     interval: str = Field(default="2h-5h", pattern=r"^\d+[hm]-\d+[hm]$")
     # Time windows where heartbeat is suppressed, e.g. ["00:00-06:00"]

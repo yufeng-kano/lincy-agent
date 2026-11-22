@@ -54,9 +54,6 @@ class _NoteMutatingRegistry:
     def has_tool(self, name: str) -> bool:
         return name == "dummy"
 
-    def is_concurrency_safe(self, name: str) -> bool:
-        return False
-
     def execute(self, tool_call: ToolCall) -> ToolResult:
         del tool_call
         self._note_store.update(key="location", value="changed-mid-turn")
@@ -79,7 +76,7 @@ def _make_core(tmp_path: Path) -> tuple[AgentCore, NoteStore, _FakeClient]:
     core.console.debug = False
     core.console.show_tool_use = False
     core.config = SimpleNamespace(
-        context=SimpleNamespace(common_ground=SimpleNamespace(enabled=False)),
+        context=SimpleNamespace(common_ground=SimpleNamespace()),
         tools=SimpleNamespace(
             max_tool_iterations=5,
             memory_edit=SimpleNamespace(turn_retry_limit=1),
@@ -200,7 +197,7 @@ def test_overlay_absent_when_nothing_applies(tmp_path: Path):
     core.console = MagicMock()
     core.console.debug = False
     core.config = SimpleNamespace(
-        context=SimpleNamespace(common_ground=SimpleNamespace(enabled=False)),
+        context=SimpleNamespace(common_ground=SimpleNamespace()),
     )
     # core.agent_os_dir is unrelated to the builder's copy above; only used
     # here for _TurnMemorySnapshot's (unexercised) path bookkeeping.

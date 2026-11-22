@@ -3,7 +3,6 @@ from .executor import ShellExecutor
 from .builtin.shell import (
     EXECUTE_SHELL_DEFINITION,
     create_execute_shell,
-    is_claude_code_stream_json_command,
 )
 from .builtin.web_fetch import WEB_FETCH_DEFINITION, create_web_fetch
 from .builtin.web_search import WEB_SEARCH_DEFINITION, create_web_search
@@ -50,7 +49,6 @@ __all__ = [
     "ShellExecutor",
     "EXECUTE_SHELL_DEFINITION",
     "create_execute_shell",
-    "is_claude_code_stream_json_command",
     "WEB_FETCH_DEFINITION",
     "create_web_fetch",
     "WEB_SEARCH_DEFINITION",

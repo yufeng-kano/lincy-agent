@@ -75,7 +75,7 @@ def build_memory_shell_write_patterns(
 ) -> tuple[re.Pattern[str], ...]:
     """Build shell patterns that indicate direct memory writes."""
     memory_abs = re.escape(str((agent_os_dir / "memory").resolve()))
-    memory_rel = r"(?:\./)?(?:\.agent/)?memory/"
+    memory_rel = r"(?:\./)?memory/"
     memory_target = rf"(?:['\"])?(?:{memory_rel}|{memory_abs}/)"
     return (
         re.compile(rf">>?\s*{memory_target}"),

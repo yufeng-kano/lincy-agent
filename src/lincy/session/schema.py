@@ -18,7 +18,7 @@ class SessionEntry(BaseModel):
     """
 
     message: Message
-    channel: str | None = None     # "cli", "line", "discord", ...
+    channel: str | None = None     # "cli", "discord", "gmail", ...
     sender: str | None = None      # user identifier
     metadata: dict[str, Any] | None = None  # channel-specific data
 
@@ -69,4 +69,5 @@ class SessionMetadata(BaseModel):
     display_name: str
     created_at: datetime
     updated_at: datetime
-    status: Literal["active", "completed", "exited", "truncated", "refreshed"] = "active"
+    # "exited" is no longer written but still sits in sessions within retention.
+    status: Literal["active", "completed", "compacted", "exited", "refreshed"] = "active"
