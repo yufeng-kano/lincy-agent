@@ -138,6 +138,18 @@ class TestFinalize:
         )
         assert meta.status == "exited"
 
+    def test_manual_compact_session_stays_listed(self, mgr: SessionManager):
+        # run_manual_compact finalizes the old session as "compacted" and
+        # starts a new one; the old one must still load for resume and the
+        # dashboard.
+        old = mgr.create("alice", "Alice")
+        mgr.finalize("compacted")
+        new = mgr.create("alice", "Alice")
+
+        listed = {meta.session_id: meta.status for meta in mgr.list_recent("alice")}
+
+        assert listed == {old: "compacted", new: "active"}
+
 
 class TestListRecent:
     def test_empty(self, mgr: SessionManager):
