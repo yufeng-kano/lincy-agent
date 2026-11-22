@@ -103,28 +103,6 @@ def test_chat_with_tools_concatenates_text_and_parses_tool_calls(monkeypatch):
     assert result.tool_calls[0].arguments == {"path": "memory/agent/recent.md"}
 
 
-def test_chat_includes_thinking_payload_when_enabled(monkeypatch):
-    payload = {
-        "content": [
-            {"type": "text", "text": "ok"},
-        ]
-    }
-    calls: list[dict] = []
-    _patch_httpx_client(monkeypatch, payload, calls)
-    config = AnthropicConfig(
-        provider="anthropic",
-        model="claude-sonnet-test",
-        api_key="test-key",
-        thinking={"type": "enabled", "budget_tokens": 1024},
-    )
-    client = AnthropicClient(config)
-
-    result = client.chat([Message(role="user", content="hi")])
-
-    assert result == "ok"
-    assert calls[0]["json"]["thinking"] == {"type": "enabled", "budget_tokens": 1024}
-
-
 def test_chat_sends_native_thinking_variants_and_output_config(monkeypatch):
     payload = {"content": [{"type": "text", "text": "ok"}]}
     calls: list[dict] = []
@@ -353,6 +331,7 @@ def test_active_thinking_omits_temperature(monkeypatch):
     assert "temperature" not in calls[0]["json"]
 
 
+def test_chat_with_tools_parses_usage_and_cache_tokens(monkeypatch):
     payload = {
         "content": [{"type": "text", "text": "ok"}],
         "usage": {

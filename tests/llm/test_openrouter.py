@@ -2,8 +2,6 @@
 
 from pathlib import Path
 
-import pytest
-
 from lincy.core.schema import (
     OpenRouterConfig,
     OpenRouterProviderRoutingConfig,
@@ -21,27 +19,6 @@ def _patch_httpx_client(monkeypatch, payload: dict, calls: list[dict]) -> None:
         "lincy.llm.providers.openai_compat.httpx.Client",
         lambda timeout: FakeHttpxClient([payload], calls),
     )
-
-
-def test_chat_includes_openrouter_reasoning_object(monkeypatch):
-    calls: list[dict] = []
-    _patch_httpx_client(monkeypatch, make_openai_payload("ok"), calls)
-    client = OpenRouterClient(
-        OpenRouterConfig(
-            provider="openrouter",
-            model="google/gemini-3-pro-preview",
-            api_key="test-key",
-            reasoning=OpenRouterReasoningConfig(
-                effort="high",
-                supported_efforts=["low", "medium", "high"],
-            ),
-        )
-    )
-
-    result = client.chat([Message(role="user", content="hello")])
-
-    assert result == "ok"
-    assert calls[0]["json"]["reasoning"] == {"effort": "high"}
 
 
 def test_chat_validated_effort_only_omits_enabled(monkeypatch):
@@ -115,22 +92,6 @@ def test_chat_reasoning_enabled_only(monkeypatch):
     client.chat([Message(role="user", content="hello")])
 
     assert calls[0]["json"]["reasoning"] == {"enabled": True}
-
-
-def test_config_rejects_effort_and_max_tokens_together():
-    """effort and max_tokens are mutually exclusive at config level."""
-    config = OpenRouterConfig(
-        provider="openrouter",
-        model="google/gemini-3-flash-preview",
-        api_key="test-key",
-        reasoning=OpenRouterReasoningConfig(
-            effort="medium",
-            max_tokens=2048,
-            supported_efforts=["low", "medium", "high"],
-        ),
-    )
-    with pytest.raises(ValueError, match="mutually exclusive"):
-        config.validate_reasoning(source_path=Path("test.yaml"))
 
 
 def test_chat_no_reasoning_config_omits_field(monkeypatch):

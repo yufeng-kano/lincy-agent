@@ -126,16 +126,6 @@ class OllamaNativeClient:
         ]
 
     @staticmethod
-    def _repair_missing_tool_results(messages: list[Message]) -> list[Message]:
-        # Native Ollama history may include provider-generated orphan results;
-        # preserve them because dropping them changes the upstream replay.
-        return repair_missing_tool_results(
-            messages,
-            repair_names=True,
-            drop_orphans=False,
-        )
-
-    @staticmethod
     def _split_content_parts(parts: list[ContentPart]) -> tuple[str | None, list[str]]:
         if any(part.type == "audio" for part in parts):
             raise ValueError("Ollama native provider does not support audio content")
@@ -201,7 +191,9 @@ class OllamaNativeClient:
         return payloads, idx, pending_images
 
     def _convert_messages(self, messages: list[Message]) -> list[OllamaNativeMessagePayload]:
-        messages = self._repair_missing_tool_results(messages)
+        # Native Ollama history may include provider-generated orphan results;
+        # preserve them because dropping them changes the upstream replay.
+        messages = repair_missing_tool_results(messages, repair_names=True, drop_orphans=False)
         result: list[OllamaNativeMessagePayload] = []
         pending_tool_images: list[str] = []
 
