@@ -572,3 +572,23 @@ class TestDebugArtifacts:
         assert response.served_provider is None
         assert response.served_model is None
         assert response.served_candidate_index is None
+
+
+def test_meta_written_by_older_code_still_lists(tmp_path: Path):
+    # Older meta.json files carry message_count (dropped from the model) and
+    # the no-longer-written "exited" status; they stay within retention.
+    session_dir = tmp_path / "20261101_120000_abcdef"
+    session_dir.mkdir()
+    (session_dir / "meta.json").write_text(json.dumps(dict(
+        session_id="20261101_120000_abcdef",
+        user_id="alice",
+        display_name="Alice",
+        created_at="2026-11-01T12:00:00+08:00",
+        updated_at="2026-11-01T12:30:00+08:00",
+        status="exited",
+        message_count=42,
+    )))
+
+    listed = SessionManager(tmp_path).list_recent("alice")
+
+    assert [(meta.session_id, meta.status) for meta in listed] == [("20261101_120000_abcdef", "exited")]

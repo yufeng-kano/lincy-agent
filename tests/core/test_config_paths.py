@@ -229,3 +229,22 @@ def test_unknown_override_key_still_fails_loudly(monkeypatch, tmp_path: Path):
 
     with pytest.raises(ValidationError, match="stagd_planning"):
         config_module.load_config("agent.yaml")
+
+
+@pytest.mark.parametrize(
+    ("agent", "provider", "model", "fallbacks"),
+    [
+        ("brain", "kano_proxy", "brain-agent", [("anthropic", "claude-opus-5")]),
+        ("worker", "kano_proxy", "worker-agent", [("anthropic", "claude-opus-5")]),
+        ("memory_editor", "kano_proxy", "memory-editor-agent", [("anthropic", "claude-haiku-4-5-20251001")]),
+        ("recall", "kano_proxy", "recall-agent", []),
+    ],
+)
+def test_repo_agent_config_pins_agent_models(agent, provider, model, fallbacks):
+    # The checked-in agent.yaml, without the local override; nothing here
+    # resolves or touches agent_os_dir.
+    config = config_module.load_config("agent.yaml", apply_override=False)
+
+    agent_config = config.agents[agent]
+    assert (agent_config.llm.provider, agent_config.llm.model) == (provider, model)
+    assert [(cfg.provider, cfg.model) for cfg in agent_config.llm_fallbacks] == fallbacks
