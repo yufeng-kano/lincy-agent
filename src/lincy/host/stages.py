@@ -8,7 +8,6 @@ from pathlib import Path
 
 import yaml
 from dotenv import dotenv_values, find_dotenv
-from pydantic import ValidationError
 
 from ..agent.build import BuildError, BuildInputs, BuiltAgent, build_agent
 from ..core.config import load_config
@@ -42,7 +41,9 @@ def validate(*, new_session: bool, resume_id: str | None, probe_port: bool = Tru
     """
     try:
         config = load_config()
-    except (ValidationError, yaml.YAMLError, FileNotFoundError) as e:
+    # ValueError covers pydantic's ValidationError and the profile checks
+    # (validate_reasoning) that raise plain ValueError.
+    except (ValueError, yaml.YAMLError, FileNotFoundError) as e:
         raise ConfigInvalid(f"Config error: {e}") from e
     except SystemExit as e:
         # load_config reports several config errors through SystemExit(message).

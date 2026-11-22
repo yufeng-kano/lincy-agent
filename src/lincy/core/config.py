@@ -5,7 +5,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 from dotenv import dotenv_values
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from .provider_schema import LLMConfig, OpenRouterConfig
 from .schema import AppConfig
@@ -120,7 +120,11 @@ def resolve_llm_config(llm_path: str) -> LLMConfig:
     raw = _load_yaml(full_path)
 
     adapter = TypeAdapter(LLMConfig)
-    config = adapter.validate_python(raw)
+    try:
+        config = adapter.validate_python(raw)
+    except ValidationError as exc:
+        # The pydantic message names the field but not which profile file.
+        raise ValueError(f"{full_path}: {exc}") from exc
     config = config.validate_reasoning(source_path=full_path)
     return _resolve_api_key(config)
 

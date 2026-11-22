@@ -52,6 +52,13 @@ def test_pydantic_error_is_config_invalid(env, monkeypatch):
         stages.validate(new_session=False, resume_id=None)
 
 
+def test_profile_value_error_is_config_invalid(env, monkeypatch):
+    # validate_reasoning raises plain ValueError; it must not escape as a traceback.
+    monkeypatch.setattr(stages, "load_config", _raise(ValueError("reasoning is configured but")))
+    with pytest.raises(ConfigInvalid, match="^Config error: reasoning is configured but$"):
+        stages.validate(new_session=False, resume_id=None)
+
+
 def test_system_exit_from_config_loader_is_config_invalid(env, monkeypatch):
     monkeypatch.setattr(stages, "load_config", _raise(SystemExit("Config error: no such llm")))
     with pytest.raises(ConfigInvalid, match="^Config error: no such llm$"):

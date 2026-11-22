@@ -24,7 +24,8 @@ def test_resolve_llm_config_rejects_extra_fields(monkeypatch, tmp_path: Path):
     )
     monkeypatch.setattr(config_module, "CFGS_DIR", tmp_path)
 
-    with pytest.raises(Exception, match="Extra inputs are not permitted"):
+    # The error names the profile file, not only the field.
+    with pytest.raises(ValueError, match=r"(?s)x\.yaml: .*Extra inputs are not permitted"):
         config_module.resolve_llm_config("llm/x.yaml")
 
 
