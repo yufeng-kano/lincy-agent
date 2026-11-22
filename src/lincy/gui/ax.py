@@ -7,8 +7,6 @@ merged into one text line, links keep their own index, and long lists only
 expose visible rows with a "showing X-Y of N items" note.
 """
 
-import base64
-import io
 import re
 from typing import Any
 
@@ -597,29 +595,3 @@ def maximize_window(window: Any) -> None:
     AS.AXUIElementSetAttributeValue(window, "AXSize", size)
     if err == 0 and enhanced:
         AS.AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface", True)
-
-
-def draw_marks(
-    shot: ContentPart, elements: list[ElementRecord], *,
-    max_width: int | None, quality: int,
-) -> ContentPart:
-    """Draw element indexes on a 1 pixel = 1 point screenshot, then downscale."""
-    from PIL import Image, ImageDraw
-
-    img = Image.open(io.BytesIO(base64.b64decode(shot.data or ""))).convert("RGB")
-    draw = ImageDraw.Draw(img)
-    for el in elements:
-        x, y, w, h = el.bbox
-        draw.rectangle((x, y, x + w, y + h), outline=(255, 0, 0), width=1)
-        tag = str(el.index)
-        draw.rectangle((x, y, x + 7 * len(tag) + 4, y + 12), fill=(255, 0, 0))
-        draw.text((x + 2, y), tag, fill=(255, 255, 255))
-    if max_width is not None and img.width > max_width:
-        img = img.resize((max_width, int(img.height * max_width / img.width)), Image.LANCZOS)
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=quality)
-    return ContentPart(
-        type="image", media_type="image/jpeg",
-        data=base64.b64encode(buf.getvalue()).decode("ascii"),
-        width=img.width, height=img.height,
-    )

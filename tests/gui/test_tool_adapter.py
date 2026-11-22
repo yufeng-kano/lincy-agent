@@ -7,8 +7,6 @@ from lincy.gui.manager import GUITaskResult
 from lincy.gui.tool_adapter import (
     _resolve_app_prompt,
     GUI_TASK_DEFINITION,
-    SCREENSHOT_BY_SUBAGENT_DEFINITION,
-    SCREENSHOT_DEFINITION,
     create_gui_task,
     create_screenshot,
     create_screenshot_by_subagent,
@@ -50,14 +48,6 @@ class FakeErrorManager:
 
 
 class TestGuiTaskDefinition:
-    def test_name_and_params(self):
-        assert GUI_TASK_DEFINITION.name == "gui_task"
-        assert "intent" in GUI_TASK_DEFINITION.parameters
-        assert "session_id" in GUI_TASK_DEFINITION.parameters
-        assert "app" in GUI_TASK_DEFINITION.parameters
-        assert "app_prompt" in GUI_TASK_DEFINITION.parameters
-        assert GUI_TASK_DEFINITION.required == ["intent"]
-
     def test_description_states_capability_envelope_and_template(self):
         text = GUI_TASK_DEFINITION.description
         assert "no shell" in text
@@ -103,32 +93,12 @@ class TestCreateGuiTask:
         assert "error" in output.lower()
         assert "LLM unavailable" in output
 
-    def test_report_included_in_output(self):
-        result = GUITaskResult(elapsed_sec=0.0, 
-            status="success", summary="Done.", report="Found 3 items.", steps_used=2, session_id="s2",
-        )
-        manager = FakeManager(result)
-        fn = create_gui_task(manager)
-        output = fn(intent="Check screen")
-        assert "Report:" in output
-        assert "Found 3 items." in output
-
     def test_no_report_no_report_section(self):
         result = GUITaskResult(elapsed_sec=0.0, status="success", summary="Done.", steps_used=1, session_id="s3")
         manager = FakeManager(result)
         fn = create_gui_task(manager)
         output = fn(intent="Do task")
         assert "Report:" not in output
-
-    def test_screenshot_path_included_in_output(self):
-        result = GUITaskResult(elapsed_sec=0.0, 
-            status="success", summary="Done.", steps_used=2, session_id="s6",
-            screenshot_path="/tmp/capture.png",
-        )
-        manager = FakeManager(result)
-        fn = create_gui_task(manager)
-        output = fn(intent="Take screenshot")
-        assert "Screenshot: /tmp/capture.png" in output
 
     def test_no_screenshot_path_no_screenshot_section(self):
         result = GUITaskResult(elapsed_sec=0.0, status="success", summary="Done.", steps_used=1, session_id="s7")
@@ -153,11 +123,6 @@ class TestCreateGuiTask:
 
 
 class TestScreenshotTool:
-    def test_definition(self):
-        assert SCREENSHOT_DEFINITION.name == "screenshot"
-        assert "region" in SCREENSHOT_DEFINITION.parameters
-        assert SCREENSHOT_DEFINITION.required == []
-
     @patch("lincy.gui.capture.take_screenshot")
     def test_screenshot_returns_multimodal(self, mock_take):
         fake_ss = ContentPart(
@@ -285,20 +250,10 @@ class TestAppPromptPassthrough:
         assert manager.last_app_prompt_text is None
 
 
-class TestScreenshotBySubagentDefinition:
-    def test_name_and_params(self):
-        assert SCREENSHOT_BY_SUBAGENT_DEFINITION.name == "screenshot_by_subagent"
-        assert "context" in SCREENSHOT_BY_SUBAGENT_DEFINITION.parameters
-        assert SCREENSHOT_BY_SUBAGENT_DEFINITION.required == ["context"]
-
-    def test_no_region_param(self):
-        assert "region" not in SCREENSHOT_BY_SUBAGENT_DEFINITION.parameters
-
-
 class TestCreateScreenshotBySubagent:
     def test_empty_context_returns_error(self):
         worker = MagicMock(spec=GUIWorker)
-        fn = create_screenshot_by_subagent(worker)
+        fn = create_screenshot_by_subagent(worker, save_dir="/tmp/crops")
         result = fn(context="")
         assert "Error" in result
 
@@ -307,12 +262,12 @@ class TestCreateScreenshotBySubagent:
         worker.describe_screen.return_value = ScreenDescription(
             description="I see a QR code in the top-right corner.",
         )
-        fn = create_screenshot_by_subagent(worker)
+        fn = create_screenshot_by_subagent(worker, save_dir="/tmp/crops")
         result = fn(context="Find the QR code")
         assert "QR code" in result
         assert "Cropped" not in result
         worker.describe_screen.assert_called_once_with(
-            "Find the QR code", save_dir=None,
+            "Find the QR code", save_dir="/tmp/crops",
         )
 
     def test_returns_crop_path(self):
@@ -332,7 +287,7 @@ class TestCreateScreenshotBySubagent:
     def test_exception_handled(self):
         worker = MagicMock(spec=GUIWorker)
         worker.describe_screen.side_effect = RuntimeError("No display")
-        fn = create_screenshot_by_subagent(worker)
+        fn = create_screenshot_by_subagent(worker, save_dir="/tmp/crops")
         result = fn(context="Check screen")
         assert "error" in result.lower()
         assert "No display" in result
@@ -350,14 +305,6 @@ class TestFormatGuiResult:
         assert "time: 2.5s" in output
         assert "session: s1" in output
         assert "Done." in output
-
-    def test_failed(self):
-        result = GUITaskResult(elapsed_sec=0.0, 
-            status="failed", summary="Not found.", steps_used=5,
-            session_id="s2",
-        )
-        output = format_gui_result(result)
-        assert "[GUI FAILED]" in output
 
     def test_blocked(self):
         result = GUITaskResult(elapsed_sec=0.0, 

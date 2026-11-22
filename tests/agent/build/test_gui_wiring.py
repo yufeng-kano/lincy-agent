@@ -75,7 +75,6 @@ def test_gui_manager_wiring(monkeypatch, tmp_path: Path):
         "screenshot_quality": 70,
         "max_tree_nodes": 300,
         "text_limit": 200,
-        "set_marks": False,
         "default_input_source": "com.apple.keylayout.ABC",
         "settle_seconds": 0.2,
     }

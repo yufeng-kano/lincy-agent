@@ -644,7 +644,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
                     screenshot_quality=gm_config.screenshot_quality,
                     max_tree_nodes=desktop.max_tree_nodes,
                     text_limit=desktop.text_limit,
-                    set_marks=desktop.set_marks,
                     default_input_source=desktop.default_input_source,
                     settle_seconds=desktop.settle_seconds,
                 ),
@@ -653,7 +652,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
                 max_steps=gm_config.max_steps,
                 on_step=console.print_gui_step,
                 is_cancel_requested=cancel_controller.is_requested,
-                allow_wait_tool=gm_config.allow_wait_tool,
                 step_delay_min=gm_config.step_delay_min,
                 step_delay_max=gm_config.step_delay_max,
                 keep_full_states=desktop.keep_full_states,
@@ -668,19 +666,11 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         if gw_config and gw_config.enabled:
             gw_client = _build_subagent_client("gui_worker", gw_config)
             try:
-                gw_prompt = workspace.get_system_prompt("gui_worker")
-                gw_layout_prompt = workspace.get_agent_prompt("gui_worker", "layout")
-                gw_describe_prompt = ""
-                try:
-                    gw_describe_prompt = workspace.get_agent_prompt("gui_worker", "describe")
-                except FileNotFoundError:
-                    pass
                 gui_worker_instance = GUIWorker(
-                    gw_client, gw_prompt,
+                    gw_client,
+                    workspace.get_agent_prompt("gui_worker", "describe"),
                     screenshot_max_width=gm_config.screenshot_max_width,
                     screenshot_quality=gm_config.screenshot_quality,
-                    layout_prompt=gw_layout_prompt,
-                    describe_prompt=gw_describe_prompt,
                 )
             except FileNotFoundError:
                 pass
