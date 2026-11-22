@@ -174,14 +174,3 @@ def apply_process_timezone(spec: str) -> str:
     if tzset is not None:
         tzset()
     return tz_env
-
-
-def format_in_timezone(dt: datetime, timezone_spec: str, fmt: str) -> str:
-    """Format a datetime in the configured timezone.
-
-    Naive datetimes are treated as UTC to keep behavior deterministic.
-    """
-    tz = parse_timezone_spec(timezone_spec)
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(tz).strftime(fmt)

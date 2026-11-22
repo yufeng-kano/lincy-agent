@@ -1,12 +1,6 @@
 """Tests for gui/ax.py: tree filtering and rendering over a fake AX layer."""
 
-import base64
-import io
-
-from PIL import Image
-
-from lincy.gui.ax import ElementRecord, Snapshot, build_snapshot, draw_marks
-from lincy.llm.schema import ContentPart
+from lincy.gui.ax import Snapshot, build_snapshot
 
 
 class Node:
@@ -335,20 +329,6 @@ class TestRootSelection:
         snapshot, _ = snap(FakeAccess(window, focused=button))
         assert snapshot.outside_focus == ""
         assert [e.label for e in snapshot.elements] == ["A"]
-
-
-def test_draw_marks_scales_to_max_width():
-    img = Image.new("RGB", (400, 200), color=(0, 0, 0))
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG")
-    shot = ContentPart(type="image", media_type="image/jpeg",
-                       data=base64.b64encode(buf.getvalue()).decode("ascii"), width=400, height=200)
-    elements = [ElementRecord(index=1, role="button", label="A", value="", bbox=(10, 10, 50, 20),
-                              focused=False, enabled=True)]
-    marked = draw_marks(shot, elements, max_width=200, quality=80)
-    assert (marked.width, marked.height) == (200, 100)
-    decoded = Image.open(io.BytesIO(base64.b64decode(marked.data)))
-    assert decoded.size == (200, 100)
 
 
 def test_snapshot_model_defaults():

@@ -490,7 +490,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
     if config.context.common_ground.enabled:
         load_result = load_shared_state_cache(state_dir / "shared_state.json")
         shared_state_store = load_result.store
-        shared_state_store.persist_enabled = config.context.common_ground.persist_cache
         rebuild_shared_state = not load_result.loaded
 
     repaired_tool_calls = 0
@@ -524,8 +523,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         preserve_turns=config.context.preserve_turns,
         provider=brain_agent_config.llm.provider,
         cache_ttl=cache_ttl,
-        fingerprint_boot_files=brain_cache.fingerprint.boot_files,
-        fingerprint_boot_files_as_tool=brain_cache.fingerprint.boot_files_as_tool,
     )
     builder.reload_boot_files()
 
@@ -637,7 +634,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
                     screenshot_quality=gm_config.screenshot_quality,
                     max_tree_nodes=desktop.max_tree_nodes,
                     text_limit=desktop.text_limit,
-                    set_marks=desktop.set_marks,
                     default_input_source=desktop.default_input_source,
                     settle_seconds=desktop.settle_seconds,
                 ),

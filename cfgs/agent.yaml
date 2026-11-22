@@ -2,8 +2,7 @@
 app:
   agent_os_dir: "~/Library/Mobile Documents/com~apple~CloudDocs/Lincy"
   timezone: "UTC+8" # supports fixed offsets (UTC+8) or IANA names (Asia/Taipei)
-  warn_on_failure: false
-  turn_failure_requeue_limit: 2 # after in-turn LLM retries are exhausted, re-enqueue inbound once
+  turn_failure_requeue_limit: 2 # after in-turn LLM retries are exhausted, re-enqueue inbound up to this many times
   turn_failure_requeue_delay_seconds: 5
   requeue_non_retryable_turn_failures: true # also replay request-format/provider-api/context-length failures instead of acking them away
   openrouter_site_name: "Lincy"
@@ -36,7 +35,6 @@ context:
   boot_files_as_tool:
     - "memory/agent/index.md"
     - "memory/agent/temp-memory.md"
-  skill_rescan: false # disable runtime skill rescan to avoid cache miss from index rebuild
   # Time-anchored common ground:
   # when a queued inbound message is processed after this scope's shared context changed,
   # inject a synthetic tool-result block describing what was already shared at message time.
@@ -45,7 +43,6 @@ context:
     max_entries: 8 # most recent shared messages to include (still filtered by rev<=anchor)
     max_chars: 800 # char budget for the injected common-ground block
     max_entry_chars: 100 # per-entry body truncation before block assembly
-    persist_cache: true # persist shared_state.json state under state/
 
 # Daily maintenance window
 maintenance:
@@ -101,7 +98,6 @@ channels:
     mention_context_messages: 20 # messages fetched before each tag in a mention_only channel; 0 = off
     presence_mode: auto # off | auto | keep_online (auto only bumps online)
     presence_refresh_seconds: 90 # refresh Discord presence periodically
-    presence_idle_after_seconds: 300 # reserved (auto currently does not force idle)
     auto_download_attachment_max_mb: 25
     auto_read_images: true
     auto_read_images_in_dm: true
@@ -229,9 +225,6 @@ tools:
     user_agent: "chat-agent-web-fetch/1.0"
     allow_private_hosts: false
     summarize_with_llm: true
-  scroll:
-    invert: false
-    max_amount: 7
   memory_sync:
     max_retries: 1 # state-file refresh runs pre-compaction, pre-sleep and at maintenance only
   skill_governance:
@@ -241,7 +234,6 @@ tools:
         tool: send_message
         when:
           channel: discord
-        enforcement: require_context
   agent_note:
     max_value_chars: 80 # reject create/update writes above this; existing oversized values keep working (warning-only)
     max_notes: 100 # reject create when the store already holds this many notes
@@ -254,7 +246,6 @@ agents:
       - cfgs/llm/anthropic/claude-opus-5/thinking.yaml
     llm_request_timeout: 600
     llm_transient_retries: 3
-    warn_on_failure: true
     use_own_vision_ability: true
     excluded_tools:
       - execute_shell
@@ -268,21 +259,18 @@ agents:
     llm: cfgs/llm/kano-proxy/init.yaml
     llm_request_timeout: 600
     llm_transient_retries: 1
-    warn_on_failure: true
 
   web_fetch_summarizer:
     enabled: true
     llm: cfgs/llm/kano-proxy/web-fetch-summarizer.yaml
     llm_request_timeout: 600
     llm_transient_retries: 1
-    warn_on_failure: true
 
   vision:
     enabled: true
     llm: cfgs/llm/kano-proxy/vision.yaml
     llm_request_timeout: 600
     llm_transient_retries: 1
-    warn_on_failure: true
 
   # Audio sub-agent: transcript plus tone/mood cues for voice messages.
   # Always delegated; the brain's wire format cannot carry audio.
@@ -291,7 +279,6 @@ agents:
     llm: cfgs/llm/kano-proxy/audio.yaml
     llm_request_timeout: 180
     llm_transient_retries: 1
-    warn_on_failure: true
 
   # Recall sub-agent: grep over memory files and session transcripts before
   # each user turn ([Recall] overlay) and on demand via the recall tool.
@@ -300,7 +287,6 @@ agents:
     llm: cfgs/llm/kano-proxy/recall.yaml
     llm_request_timeout: 30
     llm_transient_retries: 0
-    warn_on_failure: true
     recall:
       prefetch: true
       prefetch_min_chars: 4
@@ -321,7 +307,6 @@ agents:
       - cfgs/llm/anthropic/claude-opus-5/thinking.yaml
     llm_request_timeout: 600
     llm_transient_retries: 2
-    warn_on_failure: true
     max_turns: 30
     max_context_tokens: 96000
     task_max_concurrency: 2 # background worker tasks running at once
@@ -350,7 +335,6 @@ agents:
       - cfgs/llm/anthropic/claude-haiku-4.5/no-thinking.yaml
     llm_request_timeout: 600
     llm_transient_retries: 2
-    warn_on_failure: true
 
   memory_editor:
     enabled: true
@@ -360,7 +344,6 @@ agents:
     llm_request_timeout: 600
     llm_transient_retries: 2 # transport/transient retry (timeout, 5xx, malformed provider payload)
     llm_rate_limit_retries: 5 # 429 retry with Retry-After/backoff
-    warn_on_failure: true
     post_parse_retries: 2 # planner JSON/schema parse retry (different layer from transport retry)
 
   gui_manager:
@@ -368,7 +351,6 @@ agents:
     llm: cfgs/llm/kano-proxy/gui-manager.yaml
     llm_request_timeout: 600
     llm_transient_retries: 20
-    warn_on_failure: true
     max_steps: 50 # 每次 gui_task 呼叫的步數上限，用完回 [GUI PAUSED]（可帶 session_id 續跑）
     allow_wait_tool: false # false = disable wait tool
     step_delay_min: 0.1 # min forced delay (sec) after each tool step
@@ -381,7 +363,6 @@ agents:
       stale_text_max_chars: 2000 # 折疊後每份舊狀態保留的文字上限（去圖、截文）
       max_tree_nodes: 800 # 單份狀態的 AX 節點上限，超過標示 truncated
       text_limit: 200 # 每個元素 label/value 的字元上限
-      set_marks: false # true = 把元素 index 畫在截圖上（Set-of-Marks）
       default_input_source: com.apple.keylayout.ABC # 任務開始切換的輸入法
       settle_seconds: 0.4 # 每個動作後等待畫面穩定再取狀態（秒）
       repeat_limit: 3 # 連續相同動作且狀態不變達此次數即停止，回 [GUI PAUSED]
@@ -396,4 +377,3 @@ agents:
     llm: cfgs/llm/kano-proxy/gui-worker.yaml
     llm_request_timeout: 600
     llm_transient_retries: 1
-    warn_on_failure: true

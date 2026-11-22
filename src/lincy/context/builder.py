@@ -51,8 +51,6 @@ class ContextBuilder:
         preserve_turns: int = 6,
         provider: str = "openai",
         cache_ttl: str | None = None,
-        fingerprint_boot_files: bool = False,
-        fingerprint_boot_files_as_tool: bool = False,
     ):
         self.system_prompt = system_prompt
         self.agent_os_dir = agent_os_dir
@@ -61,8 +59,6 @@ class ContextBuilder:
         self.preserve_turns = preserve_turns
         self.provider = provider
         self.cache_ttl = cache_ttl
-        self._fingerprint_boot_files = fingerprint_boot_files
-        self._fingerprint_boot_files_as_tool = fingerprint_boot_files_as_tool
         self._boot_content_cache: str | None = None
         self._tool_boot_segments: list[tuple[str, str]] = []
         self._pinned_segments: list[tuple[str, str]] = []
@@ -79,13 +75,10 @@ class ContextBuilder:
     def reload_boot_files(self) -> None:
         """Read boot files from disk and cache the result.
 
-        Called on init, resume, context_refresh, overflow recovery,
-        and skill rescan.  Only clears the render cache when boot
-        content actually changed — a directory mtime bump (e.g. skill
-        rescan with no content change) must not invalidate the prompt
-        cache prefix.
+        Called on init, resume, context_refresh and overflow recovery.
+        Leaves the render cache alone: callers that reset the conversation
+        clear it themselves.
         """
-        old_fingerprint = self.boot_fingerprint()
         self._boot_content_cache = self._read_file_sections(self.boot_files)
         self._tool_boot_segments = self._read_file_segments(
             self.boot_files_as_tool,
@@ -93,9 +86,6 @@ class ContextBuilder:
         self._pinned_segments = self._read_file_segments(
             self._load_pinned_paths(),
         )
-        if self.boot_fingerprint() != old_fingerprint:
-            self._rendered_conv.clear()
-            self._rendered_conv_sources.clear()
 
     def clear_render_cache(self) -> None:
         """Clear frozen rendered messages.
@@ -210,21 +200,12 @@ class ContextBuilder:
     def boot_fingerprint(self) -> str:
         """Return a stable hash of the current boot content.
 
-        Used to invalidate the persisted render cache when boot files
-        change between runs (e.g. after a kernel upgrade).
-        Always includes system_prompt; boot_files and boot_files_as_tool
-        are opt-in via constructor flags.
+        Used to invalidate the persisted render cache when the system
+        prompt changes between runs (e.g. after a kernel upgrade).
         """
         import hashlib
 
-        h = hashlib.sha256()
-        h.update((self.system_prompt or "").encode())
-        if self._fingerprint_boot_files:
-            h.update((self._boot_content_cache or "").encode())
-        if self._fingerprint_boot_files_as_tool:
-            for _path, content in self._tool_boot_segments:
-                h.update(content.encode())
-        return h.hexdigest()[:16]
+        return hashlib.sha256((self.system_prompt or "").encode()).hexdigest()[:16]
 
     def update_system_prompt(self, system_prompt: str) -> None:
         """Replace the resolved system prompt (e.g. after date change)."""

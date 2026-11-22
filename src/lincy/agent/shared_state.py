@@ -53,13 +53,10 @@ class SharedStateStore:
         self,
         cache_path: Path,
         cache: SharedStateCache | None = None,
-        *,
-        persist_enabled: bool = True,
     ) -> None:
         self._cache_path = cache_path
         self._cache = cache or SharedStateCache()
         self._lock = threading.Lock()
-        self.persist_enabled = persist_enabled
 
     @property
     def cache_path(self) -> Path:
@@ -97,8 +94,6 @@ class SharedStateStore:
 
     def save(self) -> None:
         """Persist cache atomically."""
-        if not self.persist_enabled:
-            return
         with self._lock:
             self._cache_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self._cache_path.with_suffix(self._cache_path.suffix + ".tmp")
