@@ -291,16 +291,12 @@ def test_analyze_latest_brain_request_calibrated(tmp_path: Path):
     assert result["available"] is True
     assert result["session_id"] == SESSION_ID
     assert result["turn_id"] == TURN_ID
-    assert result["request_id"] == REQUEST_ID
     assert result["round"] == 1
-    assert result["message_count"] == len(messages)
-    assert result["tool_count"] == len(tools)
 
     segment_keys = [seg["key"] for seg in result["segments"]]
     assert segment_keys == _EXPECTED_SEGMENT_ORDER
 
     assert result["calibrated"] is True
-    assert result["reported_prompt_tokens"] == reported
     assert result["total_tokens"] == reported
     segment_sum = sum(seg["tokens"] for seg in result["segments"])
     assert abs(segment_sum - reported) <= 1
@@ -352,7 +348,6 @@ def test_analyze_latest_brain_request_uses_matching_response_not_turn_max(tmp_pa
     result = analyze_latest_brain_request(tmp_path, soft_max_prompt_tokens=400_000)
 
     assert result["calibrated"] is True
-    assert result["reported_prompt_tokens"] == reported
     assert result["total_tokens"] == reported
 
 
@@ -377,9 +372,7 @@ def test_analyze_latest_brain_request_falls_back_to_previous_completed_request(t
 
     result = analyze_latest_brain_request(tmp_path, soft_max_prompt_tokens=400_000)
 
-    assert result["request_id"] == "req_000001"
     assert result["request_ts"] == "2026-08-01T09:00:04+08:00"
-    assert result["reported_prompt_tokens"] == reported
     assert result["calibrated"] is True
     assert result["total_tokens"] == reported
 

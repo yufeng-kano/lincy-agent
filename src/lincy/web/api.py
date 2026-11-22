@@ -120,7 +120,7 @@ def create_router(settings: WebSettings, state: WebState) -> APIRouter:
         await state.ws.connect(ws)
         try:
             while True:
-                # Keep connection alive; client can send pings
+                # The client never sends; receiving is how a disconnect surfaces.
                 await ws.receive_text()
         except WebSocketDisconnect:
             pass

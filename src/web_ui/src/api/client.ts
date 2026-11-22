@@ -51,15 +51,11 @@ export interface ContextCompositionAvailable {
   available: true
   session_id: string
   turn_id: string | null
-  request_id: string
   request_ts: string
   round: number | null
-  reported_prompt_tokens: number | null
   calibrated: boolean
   total_tokens: number
   soft_max_prompt_tokens: number
-  message_count: number
-  tool_count: number
   segments: ContextSegment[]
 }
 

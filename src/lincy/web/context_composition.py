@@ -422,7 +422,6 @@ def analyze_latest_brain_request(sessions_dir: Path, soft_max_prompt_tokens: int
 
     messages = request.get("messages") or []
     tools = request.get("tools") or []
-    turn_id = request.get("turn_id")
 
     segments_by_key = _classify(messages, tools)
     ordered_keys = [key for key in _SEGMENT_ORDER if key in segments_by_key]
@@ -430,7 +429,6 @@ def analyze_latest_brain_request(sessions_dir: Path, soft_max_prompt_tokens: int
         return {"available": False, "reason": "Latest brain request has no classifiable content."}
 
     # reported is this exact request's response usage, never a turn-wide maximum.
-
     total_cjk = sum(
         item.cjk for key in ordered_keys for item in segments_by_key[key].items
     )
@@ -485,15 +483,11 @@ def analyze_latest_brain_request(sessions_dir: Path, soft_max_prompt_tokens: int
     return {
         "available": True,
         "session_id": session_id,
-        "turn_id": turn_id,
-        "request_id": request.get("request_id"),
+        "turn_id": request.get("turn_id"),
         "request_ts": request.get("ts"),
         "round": request.get("round"),
-        "reported_prompt_tokens": reported,
         "calibrated": calibrated,
         "total_tokens": sum(segment_tokens),
         "soft_max_prompt_tokens": soft_max_prompt_tokens,
-        "message_count": len(messages),
-        "tool_count": len(tools),
         "segments": segments_out,
     }
