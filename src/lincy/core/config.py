@@ -11,12 +11,8 @@ from pydantic import TypeAdapter
 from .schema import (
     AnthropicConfig,
     AppConfig,
-    DeepSeekConfig,
-    GeminiConfig,
-    HeyrouteConfig,
     KanoProxyConfig,
     LLMConfig,
-    LiteLLMConfig,
     OllamaNativeConfig,
     OpenAIConfig,
     OpenRouterConfig,
@@ -32,14 +28,10 @@ logger = logging.getLogger(__name__)
 T = TypeVar(
     "T",
     OllamaNativeConfig,
-    DeepSeekConfig,
     OpenAIConfig,
     AnthropicConfig,
-    HeyrouteConfig,
     KanoProxyConfig,
-    GeminiConfig,
     OpenRouterConfig,
-    LiteLLMConfig,
 )
 
 

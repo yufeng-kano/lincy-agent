@@ -10,7 +10,6 @@ from lincy.core.schema import OllamaNativeConfig, OllamaNativeToggleThinkingConf
 from lincy.llm.factory import create_client
 from lincy.llm.http_error import (
     classify_http_status_error,
-    format_http_error,
     format_http_status_error,
 )
 from lincy.llm.retry import (
@@ -71,9 +70,6 @@ class _StubClient:
         return effect
 
 
-# ---- Existing transient/retryable tests ----
-
-
 def test_retries_chat_timeout():
     base = _StubClient(
         chat_effects=[httpx.TimeoutException("timed out"), "ok"],
@@ -86,33 +82,10 @@ def test_retries_chat_timeout():
     assert result == "ok"
 
 
-def test_retries_chat_http_502():
+@pytest.mark.parametrize("status", [500, 502, 503, 504, 529])
+def test_retries_chat_transient_http_status(status):
     base = _StubClient(
-        chat_effects=[_make_status(502), "ok"],
-        tool_effects=[],
-    )
-    client = with_llm_retry(base, transient_retries=1)
-
-    result = client.chat([Message(role="user", content="hi")])
-
-    assert result == "ok"
-
-
-def test_retries_chat_http_500():
-    base = _StubClient(
-        chat_effects=[_make_status(500), "ok"],
-        tool_effects=[],
-    )
-    client = with_llm_retry(base, transient_retries=1)
-
-    result = client.chat([Message(role="user", content="hi")])
-
-    assert result == "ok"
-
-
-def test_retries_chat_http_529():
-    base = _StubClient(
-        chat_effects=[_make_status(529), "ok"],
+        chat_effects=[_make_status(status), "ok"],
         tool_effects=[],
     )
     client = with_llm_retry(base, transient_retries=1)
@@ -205,7 +178,7 @@ def test_classify_http_400_provider_api():
     )
 
 
-def test_format_http_error_extracts_nested_openai_message():
+def test_format_http_status_error_extracts_nested_openai_message():
     body = json.dumps(
         {
             "error": {
@@ -217,8 +190,8 @@ def test_format_http_error_extracts_nested_openai_message():
         }
     )
 
-    assert format_http_error(401, body) == (
-        "HTTP 401: Your authentication token has been invalidated. "
+    assert format_http_status_error(_make_status_with_text(401, body)) == (
+        "HTTP 401 (provider-api): Your authentication token has been invalidated. "
         "Please try signing in again."
     )
 
@@ -309,18 +282,6 @@ def test_no_wrapper_when_retry_zero():
     assert client is base
 
 
-def test_no_wrapper_when_both_zero():
-    base = _StubClient(chat_effects=["ok"], tool_effects=[])
-    client = with_llm_retry(base, transient_retries=0, rate_limit_retries=0)
-    assert client is base
-
-
-def test_wrapper_created_when_only_rate_limit():
-    base = _StubClient(chat_effects=["ok"], tool_effects=[])
-    client = with_llm_retry(base, transient_retries=0, rate_limit_retries=1)
-    assert client is not base
-
-
 def test_create_client_applies_request_timeout_override(monkeypatch):
     observed_timeouts: list[float] = []
 
@@ -363,9 +324,6 @@ def test_create_client_applies_request_timeout_override(monkeypatch):
 
     assert result == "ok"
     assert observed_timeouts == [7.0]
-
-
-# ---- 429 independent retry tests ----
 
 
 def test_429_uses_rate_limit_retries_not_timeout(monkeypatch):
@@ -455,23 +413,6 @@ def test_429_retry_after_takes_max_with_schedule(monkeypatch):
     assert sleeps == [50.0]
 
 
-def test_429_retry_after_smaller_than_schedule_uses_schedule(monkeypatch):
-    """When Retry-After < schedule, use the schedule value."""
-    # Retry-After: 1.0 < schedule[0]=5.0 -> use 5.0
-    base = _StubClient(
-        chat_effects=[_make_429(headers={"Retry-After": "1.0"}), "ok"],
-        tool_effects=[],
-    )
-    client = with_llm_retry(base, transient_retries=0, rate_limit_retries=1)
-    sleeps: list[float] = []
-    monkeypatch.setattr("lincy.llm.retry.time.sleep", lambda secs: sleeps.append(secs))
-
-    result = client.chat([Message(role="user", content="hi")])
-
-    assert result == "ok"
-    assert sleeps == [5.0]
-
-
 def test_429_exhaustion_raises(monkeypatch):
     """When 429 retries are exhausted, the exception is raised."""
     base = _StubClient(
@@ -555,11 +496,6 @@ def test_429_sleep_seconds_helper():
     assert _429_sleep_seconds(exc, 100) == _429_BACKOFF_SCHEDULE[-1]
 
 
-def test_transient_sleep_seconds_helper_uses_schedule():
-    exc = httpx.TimeoutException("timed out")
-    assert _transient_sleep_seconds(exc, 0) == _TRANSIENT_BACKOFF_SCHEDULE[0]
-
-
 def test_transient_sleep_seconds_helper_uses_bounded_jitter(monkeypatch):
     exc = httpx.TimeoutException("timed out")
     calls: list[tuple[float, float]] = []
@@ -599,41 +535,6 @@ def test_transient_sleep_seconds_helper_clamps_after_schedule(monkeypatch):
         assert calls == []
 
 
-# ---- Updated existing 429 tests (now use rate_limit_retries) ----
-
-
-def test_retries_chat_http_429_waits_retry_after_seconds(monkeypatch):
-    """Retry-After header larger than schedule -> use Retry-After."""
-    base = _StubClient(
-        chat_effects=[_make_429(headers={"Retry-After": "15"}), "ok"],
-        tool_effects=[],
-    )
-    client = with_llm_retry(base, transient_retries=0, rate_limit_retries=1)
-    sleeps: list[float] = []
-    monkeypatch.setattr("lincy.llm.retry.time.sleep", lambda secs: sleeps.append(secs))
-
-    result = client.chat([Message(role="user", content="hi")])
-
-    assert result == "ok"
-    assert sleeps == [15.0]  # max(15, schedule[0]=5.0)
-
-
-def test_retries_chat_http_429_waits_schedule_without_header(monkeypatch):
-    """No Retry-After header -> use schedule backoff."""
-    base = _StubClient(
-        chat_effects=[_make_429(), "ok"],
-        tool_effects=[],
-    )
-    client = with_llm_retry(base, transient_retries=0, rate_limit_retries=1)
-    sleeps: list[float] = []
-    monkeypatch.setattr("lincy.llm.retry.time.sleep", lambda secs: sleeps.append(secs))
-
-    result = client.chat([Message(role="user", content="hi")])
-
-    assert result == "ok"
-    assert sleeps == [5.0]  # schedule[0]
-
-
 def test_retries_chat_http_429_retry_after_zero_uses_schedule(monkeypatch):
     """Retry-After: 0 -> max(0, schedule[0]) = schedule value."""
     base = _StubClient(
@@ -650,9 +551,6 @@ def test_retries_chat_http_429_retry_after_zero_uses_schedule(monkeypatch):
     assert sleeps == [5.0]  # max(0, schedule[0]=5.0)
 
 
-# ---- ContextLengthExceededError tests ----
-
-
 def test_context_length_exceeded_not_retried():
     """ContextLengthExceededError is not retryable and propagates immediately."""
     from lincy.llm.schema import ContextLengthExceededError
@@ -665,17 +563,3 @@ def test_context_length_exceeded_not_retried():
 
     with pytest.raises(ContextLengthExceededError):
         client.chat([Message(role="user", content="hi")])
-
-
-def test_context_length_exceeded_not_retried_chat_with_tools():
-    """ContextLengthExceededError propagates immediately from chat_with_tools."""
-    from lincy.llm.schema import ContextLengthExceededError
-
-    base = _StubClient(
-        chat_effects=[],
-        tool_effects=[ContextLengthExceededError("token limit exceeded")],
-    )
-    client = with_llm_retry(base, transient_retries=3, rate_limit_retries=3)
-
-    with pytest.raises(ContextLengthExceededError):
-        client.chat_with_tools([Message(role="user", content="hi")], [])

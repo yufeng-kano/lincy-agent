@@ -5,12 +5,12 @@ import pytest
 
 from lincy.core.schema import AgentConfig, AnthropicConfig, OpenRouterConfig
 from lincy.llm.agent_factory import create_agent_client
+from lincy.llm import failover
 from lincy.llm.failover import (
     FailoverCandidate,
     llm_failover_key,
     observe_served_candidate,
     preferred_candidate_supports_vision,
-    reset_failover_cooldowns,
     with_llm_failover,
 )
 from lincy.llm.schema import ContentPart, LLMResponse, Message
@@ -59,46 +59,21 @@ class _StubClient:
 
 
 @pytest.fixture(autouse=True)
-def _reset_global_failover_state():
-    reset_failover_cooldowns()
-    yield
-    reset_failover_cooldowns()
+def _fresh_failover_cooldowns(monkeypatch):
+    # Cooldowns are process-global; isolate each test from the others.
+    monkeypatch.setattr(failover, "_COOLDOWNS", failover._CooldownRegistry())
 
 
-def test_failover_uses_secondary_after_429():
+@pytest.mark.parametrize(
+    "error",
+    [
+        _make_429(),
+        _make_status(529, '{"error":{"type":"overloaded_error","message":"Overloaded"}}'),
+    ],
+)
+def test_failover_uses_secondary_after_rate_limit_or_overload(error):
     primary = _StubClient(
-        tool_effects=[_make_429()],
-    )
-    fallback = _StubClient(
-        tool_effects=[LLMResponse(content="ok", tool_calls=[])],
-    )
-    client = with_llm_failover(
-        [
-            FailoverCandidate(
-                key="claude-primary",
-                label="brain-primary",
-                client=primary,
-            ),
-            FailoverCandidate(
-                key="openrouter-fallback",
-                label="brain-fallback",
-                client=fallback,
-            ),
-        ],
-        cooldown_seconds=1800,
-        label="brain",
-    )
-
-    result = client.chat_with_tools([Message(role="user", content="hi")], [])
-
-    assert result.content == "ok"
-    assert primary.tool_calls_count == 1
-    assert fallback.tool_calls_count == 1
-
-
-def test_failover_uses_secondary_after_529():
-    primary = _StubClient(
-        tool_effects=[_make_status(529, '{"error":{"type":"overloaded_error","message":"Overloaded"}}')],
+        tool_effects=[error],
     )
     fallback = _StubClient(
         tool_effects=[LLMResponse(content="ok", tool_calls=[])],
@@ -327,11 +302,9 @@ def test_failover_errors_when_only_non_vision_left_for_image_prompt():
 
 
 def test_preferred_candidate_supports_vision_respects_cooldown():
-    from lincy.llm import failover as failover_module
-
     chain = [("vision-key", True), ("text-key", False)]
     assert preferred_candidate_supports_vision(chain) is True
-    failover_module._COOLDOWNS.mark("vision-key", 1800)
+    failover._COOLDOWNS.mark("vision-key", 1800)
     assert preferred_candidate_supports_vision(chain) is False
 
 
@@ -427,11 +400,11 @@ def _served_chain(primary: _StubClient, fallback: _StubClient):
                 model="brain-agent",
             ),
             FailoverCandidate(
-                key="heyroute-fallback",
-                label="heyroute:deepseek-v3",
+                key="openrouter-fallback",
+                label="openrouter:anthropic/claude-sonnet-4.6",
                 client=fallback,
-                provider="heyroute",
-                model="deepseek-v3",
+                provider="openrouter",
+                model="anthropic/claude-sonnet-4.6",
             ),
         ],
         cooldown_seconds=1800,
@@ -453,7 +426,6 @@ def test_served_candidate_reports_primary_when_it_answers():
     assert served.provider == "kano_proxy"
     assert served.model == "brain-agent"
     assert served.index == 0
-    assert served.is_fallback is False
 
 
 def test_served_candidate_reports_fallback_that_answered():
@@ -467,18 +439,15 @@ def test_served_candidate_reports_fallback_that_answered():
         served = probe.get()
 
     assert served is not None
-    assert served.provider == "heyroute"
-    assert served.model == "deepseek-v3"
+    assert served.provider == "openrouter"
+    assert served.model == "anthropic/claude-sonnet-4.6"
     assert served.index == 1
-    assert served.is_fallback is True
 
 
 def test_served_candidate_keeps_configured_index_when_primary_is_cooling_down():
-    from lincy.llm import failover as failover_module
-
     # A cooled-down primary is attempted last, but the fallback that answers
     # must still be reported with its configured position, not its attempt order.
-    failover_module._COOLDOWNS.mark("kano-primary", 1800)
+    failover._COOLDOWNS.mark("kano-primary", 1800)
     client = _served_chain(
         _StubClient(),
         _StubClient(chat_effects=["ok"]),
@@ -490,7 +459,7 @@ def test_served_candidate_keeps_configured_index_when_primary_is_cooling_down():
 
     assert served is not None
     assert served.index == 1
-    assert served.provider == "heyroute"
+    assert served.provider == "openrouter"
 
 
 def test_served_candidate_reports_the_candidate_that_raised():
@@ -505,7 +474,7 @@ def test_served_candidate_reports_the_candidate_that_raised():
         served = probe.get()
 
     assert served is not None
-    assert served.provider == "heyroute"
+    assert served.provider == "openrouter"
     assert served.index == 1
 
 

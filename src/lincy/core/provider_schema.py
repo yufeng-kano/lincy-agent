@@ -179,8 +179,6 @@ class OpenAICapabilities(StrictConfigModel):
 
 class OpenAIReasoningCapabilities(StrictConfigModel):
     supports_toggle: bool
-    supported_efforts: list[str] = Field(default_factory=list)
-    supports_max_tokens: bool
 
 
 class OpenAIConfig(LLMProviderConfig):
@@ -243,73 +241,6 @@ class OpenAIConfig(LLMProviderConfig):
         from ..llm.providers.openai import OpenAIClient
 
         return OpenAIClient(self, **kwargs)
-
-
-class DeepSeekThinkingConfig(StrictConfigModel):
-    """DeepSeek OpenAI-format thinking config.
-
-    Maps to thinking: {"type": "enabled"|"disabled"} plus optional
-    reasoning_effort when thinking is enabled.
-    See docs/dev/provider-api-spec.md.
-    """
-
-    enabled: bool
-    effort: Literal["high", "max"] | None = None
-
-
-class DeepSeekConfig(LLMProviderConfig):
-    """DeepSeek provider configuration.
-
-    Uses DeepSeek's OpenAI-compatible /chat/completions endpoint with
-    provider-specific thinking controls.
-    See docs/dev/provider-api-spec.md.
-    """
-
-    provider: Literal["deepseek"] = "deepseek"
-    model: str
-    api_key: str | None = None
-    api_key_env: str | None = None
-    base_url: str = "https://api.deepseek.com"
-    max_tokens: int | None = Field(default=None, gt=0)
-    request_timeout: float = Field(default=600.0, gt=0)
-    temperature: float | None = Field(default=None, ge=0.0)
-    thinking: DeepSeekThinkingConfig
-
-    @field_validator("base_url")
-    @classmethod
-    def validate_base_url(cls, value: str) -> str:
-        return cls._clean_base_url(value, forbidden=[
-            (
-                ("/v1", "/chat/completions"),
-                "DeepSeek base_url must point to the API root, "
-                "not /v1 or /chat/completions",
-            ),
-        ])
-
-    def validate_reasoning(self, *, source_path: Path) -> "DeepSeekConfig":
-        ctx = f"(provider={self.provider}, model={self.model}, path={source_path})"
-        if self.vision:
-            raise ValueError("DeepSeek vision is not supported by this adapter " + ctx)
-        if self.thinking.enabled:
-            if self.thinking.effort is None:
-                raise ValueError(
-                    "thinking.effort is required when thinking is enabled " + ctx
-                )
-            if self.temperature is not None:
-                raise ValueError(
-                    "temperature is not supported when DeepSeek thinking is enabled "
-                    + ctx
-                )
-        elif self.thinking.effort is not None:
-            raise ValueError(
-                "thinking.effort cannot be set when thinking is disabled " + ctx
-            )
-        return self
-
-    def create_client(self) -> Any:
-        from ..llm.providers.deepseek import DeepSeekClient
-
-        return DeepSeekClient(self)
 
 
 class AnthropicAdaptiveThinkingConfig(StrictConfigModel):
@@ -399,33 +330,6 @@ class AnthropicConfig(LLMProviderConfig):
         return AnthropicClient(self)
 
 
-class HeyrouteConfig(AnthropicConfig):
-    """Heyroute gateway using the assumed Anthropic-compatible Messages API."""
-
-    provider: Literal["heyroute"] = "heyroute"
-    api_key_env: str | None = "HEYROUTE_API_KEY"
-    base_url: str = Field(
-        default="https://heyroute.ai/",
-        validate_default=True,
-    )
-
-    @field_validator("base_url")
-    @classmethod
-    def validate_base_url(cls, value: str) -> str:
-        return cls._clean_base_url(value, forbidden=[
-            (
-                ("/v1", "/v1/messages"),
-                "Heyroute base_url must point to the gateway root, "
-                "not /v1 or /v1/messages",
-            ),
-        ])
-
-    def create_client(self) -> Any:
-        from ..llm.providers.heyroute import HeyrouteClient
-
-        return HeyrouteClient(self)
-
-
 class KanoProxyConfig(AnthropicConfig):
     """Kano Proxy gateway using the assumed Anthropic-compatible Messages API."""
 
@@ -484,130 +388,6 @@ class KanoProxyOpenAIConfig(OpenAIConfig):
                 "root, not /chat/completions",
             ),
         ])
-
-
-class GeminiThinkingConfig(StrictConfigModel):
-    """Gemini thinking config.
-
-    Gemini 3 uses thinkingLevel and Gemini 2.5 uses thinkingBudget. The
-    adapter currently maps low, medium, and high effort levels only.
-    """
-
-    enabled: bool | None = None
-    effort: str | None = None
-    max_tokens: int | None = Field(default=None, gt=0)
-
-
-class GeminiCapabilities(StrictConfigModel):
-    vision: bool = False
-    audio: bool = False
-    reasoning: "GeminiReasoningCapabilities"
-
-
-class GeminiReasoningCapabilities(StrictConfigModel):
-    supports_toggle: bool
-    supported_efforts: list[str] = Field(default_factory=list)
-    supports_max_tokens: bool
-
-
-class GeminiConfig(LLMProviderConfig):
-    """Gemini provider configuration.
-
-    See GeminiThinkingConfig docstring and docs/dev/provider-api-spec.md.
-    """
-
-    provider: Literal["gemini"] = "gemini"
-    model: str
-    api_key: str | None = None
-    api_key_env: str | None = None
-    base_url: str = "https://generativelanguage.googleapis.com"
-    max_tokens: int = 8192
-    request_timeout: float = Field(default=120.0, gt=0)
-    temperature: float | None = None
-    reasoning: GeminiThinkingConfig | None = None
-    capabilities: GeminiCapabilities | None = None
-    provider_overrides: dict[str, Any] | None = None
-
-    def validate_reasoning(self, *, source_path: Path) -> "GeminiConfig":
-        reasoning = self.reasoning
-        if reasoning is None:
-            return self
-        ctx = f"(provider={self.provider}, model={self.model}, path={source_path})"
-        if self.capabilities is None:
-            raise ValueError(
-                "reasoning is configured but capabilities.reasoning is missing " + ctx
-            )
-        caps = self.capabilities.reasoning
-        reasoning = self._validate_effort_reasoning(
-            reasoning,
-            source_path=source_path,
-            supported_efforts=caps.supported_efforts,
-        )
-        if reasoning.enabled is False and reasoning.max_tokens is not None:
-            raise ValueError(
-                "reasoning.max_tokens cannot be set when enabled is false " + ctx
-            )
-        if reasoning.enabled is not None and not caps.supports_toggle:
-            raise ValueError(
-                "reasoning.enabled is set, but supports_toggle=false " + ctx
-            )
-        if reasoning.max_tokens is not None and not caps.supports_max_tokens:
-            raise ValueError(
-                "reasoning.max_tokens is set, but supports_max_tokens=false " + ctx
-            )
-        if reasoning.effort == "minimal":
-            raise ValueError(
-                "reasoning.effort=minimal is not supported by the Gemini adapter " + ctx
-            )
-        if reasoning.enabled is False and "gemini-3-pro" in self.model.lower():
-            raise ValueError(
-                "Gemini 3 Pro does not support reasoning.enabled=false " + ctx
-            )
-        return self.model_copy(update={"reasoning": reasoning})
-
-    def get_vision(self) -> bool:
-        return bool(self.capabilities and self.capabilities.vision)
-
-    def get_audio(self) -> bool:
-        return bool(self.capabilities and self.capabilities.audio)
-
-    def supports_response_schema(self) -> bool:
-        return True
-
-    def create_client(self) -> Any:
-        from ..llm.providers.gemini import GeminiClient
-
-        return GeminiClient(self)
-
-
-class LiteLLMConfig(LLMProviderConfig):
-    """LiteLLM proxy provider configuration (OpenAI-compatible).
-
-    LiteLLM is a proxy that translates to various backend models.
-    Reasoning is pass-through (no capabilities validation needed).
-    """
-
-    provider: Literal["litellm"] = "litellm"
-    model: str
-    api_key: str | None = None
-    api_key_env: str | None = None
-    base_url: str = "http://localhost:4000/v1"
-    max_tokens: int | None = None
-    request_timeout: float = Field(default=120.0, gt=0)
-    temperature: float | None = None
-    reasoning_effort: str | None = None
-
-    def validate_reasoning(self, *, source_path: Path) -> "LiteLLMConfig":
-        # Pass-through: LiteLLM handles backend-specific translation.
-        return self
-
-    def supports_response_schema(self) -> bool:
-        return True
-
-    def create_client(self) -> Any:
-        from ..llm.providers.litellm import LiteLLMClient
-
-        return LiteLLMClient(self)
 
 
 class OpenRouterReasoningConfig(StrictConfigModel):
@@ -734,13 +514,9 @@ class OpenRouterConfig(LLMProviderConfig):
 LLMConfig = Annotated[
     OllamaNativeConfig
     | OpenAIConfig
-    | DeepSeekConfig
     | AnthropicConfig
-    | HeyrouteConfig
     | KanoProxyConfig
-    | GeminiConfig
     | OpenRouterConfig
-    | LiteLLMConfig
     | KanoProxyOpenAIConfig,
     Field(discriminator="provider"),
 ]

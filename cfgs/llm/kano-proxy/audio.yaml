@@ -21,5 +21,3 @@ capabilities:
   audio: true
   reasoning:
     supports_toggle: false
-    supported_efforts: []
-    supports_max_tokens: false

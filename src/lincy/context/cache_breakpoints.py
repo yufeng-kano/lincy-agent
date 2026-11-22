@@ -20,16 +20,14 @@ from ..llm.schema import ContentPart, Message
 logger = logging.getLogger(__name__)
 
 BREAKPOINT_CACHE_PROVIDERS = frozenset(
-    {"openrouter", "anthropic", "heyroute", "kano_proxy"}
+    {"openrouter", "anthropic", "kano_proxy"}
 )
 BREAKPOINT_MAX_TTL = {
     "openrouter": "1h",
     "anthropic": "1h",
-    "heyroute": "1h",
     "kano_proxy": "1h",
 }
 # Providers whose adapter renders a breakpoint on a tool_result block.
-# Heyroute shares the adapter but is unverified, so it stays out.
 TOOL_RESULT_BREAKPOINT_PROVIDERS = frozenset({"anthropic", "kano_proxy"})
 # A tool-result breakpoint is read by the next request of the same loop,
 # seconds later: the default 5-minute TTL avoids the 2x write price of 1h.

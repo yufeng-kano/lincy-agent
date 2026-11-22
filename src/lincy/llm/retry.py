@@ -67,7 +67,7 @@ class RetryingLLMClient:
             try:
                 return fn()
             except Exception as exc:
-                if _is_429_error(exc):
+                if is_rate_limit_error(exc):
                     if rate_limit_attempts >= self._rate_limit_retries:
                         raise
                     sleep_secs = _429_sleep_seconds(exc, rate_limit_attempts)
@@ -120,17 +120,9 @@ def with_llm_retry(
     )
 
 
-def _is_429_error(exc: Exception) -> bool:
-    """Return True if the exception is an HTTP 429 rate limit error."""
-    return is_rate_limit_error(exc)
-
-
 def _is_retryable_exception(exc: Exception) -> bool:
     """Return True for transient failures handled by retry policy."""
     return is_transient_error(exc, include_parse_errors=True) or isinstance(exc, ValidationError)
-
-
-_parse_retry_after_seconds = parse_retry_after_seconds
 
 
 def _429_sleep_seconds(exc: Exception, attempt: int) -> float:
@@ -138,7 +130,7 @@ def _429_sleep_seconds(exc: Exception, attempt: int) -> float:
     schedule_secs = _429_BACKOFF_SCHEDULE[min(attempt, len(_429_BACKOFF_SCHEDULE) - 1)]
 
     if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None:
-        retry_after = _parse_retry_after_seconds(
+        retry_after = parse_retry_after_seconds(
             exc.response.headers.get("Retry-After")
         )
         if retry_after is not None:
@@ -157,7 +149,7 @@ def _transient_sleep_seconds(exc: Exception, attempt: int) -> float:
     schedule_secs = _TRANSIENT_BACKOFF_SCHEDULE[idx]
 
     if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None:
-        retry_after = _parse_retry_after_seconds(
+        retry_after = parse_retry_after_seconds(
             exc.response.headers.get("Retry-After")
         )
         if retry_after is not None:

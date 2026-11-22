@@ -3,7 +3,6 @@
 import httpx
 import pytest
 
-from lincy.core.config import resolve_llm_config
 from lincy.core.schema import (
     OllamaNativeConfig,
     OllamaNativeEffortThinkingConfig,
@@ -65,8 +64,6 @@ def test_chat_returns_content_and_uses_native_endpoint(monkeypatch):
     assert calls[0]["json"]["stream"] is False
 
 
-
-
 def test_chat_sends_bearer_auth_when_api_key_is_configured(monkeypatch):
     payload = {
         "message": {"role": "assistant", "content": "ok"},
@@ -87,6 +84,7 @@ def test_chat_sends_bearer_auth_when_api_key_is_configured(monkeypatch):
 
     assert result == "ok"
     assert calls[0]["headers"]["Authorization"] == "Bearer test-ollama-key"
+
 
 def test_chat_with_tools_parses_tool_calls_and_usage(monkeypatch):
     payload = {
@@ -222,7 +220,15 @@ def test_chat_with_tools_raises_on_empty_tool_name(monkeypatch):
         client.chat_with_tools([Message(role="user", content="hi")], [])
 
 
-def test_chat_maps_effort_mode_for_gpt_oss(monkeypatch):
+@pytest.mark.parametrize(
+    ("model", "effort"),
+    [
+        ("gpt-oss:20b-cloud", "medium"),
+        ("deepseek-v4-flash:cloud", "max"),
+        ("test-model", "xhigh"),
+    ],
+)
+def test_chat_maps_effort_mode_to_think_level(monkeypatch, model, effort):
     payload = {
         "message": {"role": "assistant", "content": "ok"},
         "done_reason": "stop",
@@ -232,57 +238,15 @@ def test_chat_maps_effort_mode_for_gpt_oss(monkeypatch):
     client = OllamaNativeClient(
         OllamaNativeConfig(
             provider="ollama",
-            model="gpt-oss:20b-cloud",
-            thinking=OllamaNativeEffortThinkingConfig(mode="effort", effort="medium"),
+            model=model,
+            thinking=OllamaNativeEffortThinkingConfig(mode="effort", effort=effort),
             vision=False,
         )
     )
 
     _ = client.chat([Message(role="user", content="hi")])
 
-    assert calls[0]["json"]["think"] == "medium"
-
-
-def test_chat_maps_effort_mode_for_deepseek_v4(monkeypatch):
-    payload = {
-        "message": {"role": "assistant", "content": "ok"},
-        "done_reason": "stop",
-    }
-    calls: list[dict] = []
-    _patch_httpx_client(monkeypatch, payload, calls)
-    client = OllamaNativeClient(
-        OllamaNativeConfig(
-            provider="ollama",
-            model="deepseek-v4-flash:cloud",
-            thinking=OllamaNativeEffortThinkingConfig(mode="effort", effort="max"),
-            vision=False,
-        )
-    )
-
-    _ = client.chat([Message(role="user", content="hi")])
-
-    assert calls[0]["json"]["think"] == "max"
-
-
-def test_chat_maps_xhigh_effort_mode(monkeypatch):
-    payload = {
-        "message": {"role": "assistant", "content": "ok"},
-        "done_reason": "stop",
-    }
-    calls: list[dict] = []
-    _patch_httpx_client(monkeypatch, payload, calls)
-    client = OllamaNativeClient(
-        OllamaNativeConfig(
-            provider="ollama",
-            model="test-model",
-            thinking=OllamaNativeEffortThinkingConfig(mode="effort", effort="xhigh"),
-            vision=False,
-        )
-    )
-
-    _ = client.chat([Message(role="user", content="hi")])
-
-    assert calls[0]["json"]["think"] == "xhigh"
+    assert calls[0]["json"]["think"] == effort
 
 
 def test_chat_maps_temperature_and_num_predict(monkeypatch):
@@ -557,23 +521,6 @@ def test_chat_with_tools_textifies_synthetic_tool_history(monkeypatch):
             content=None,
             tool_calls=[
                 ToolCall(
-                    id="stage1_deadbeef",
-                    name="_stage1_gather",
-                    arguments={},
-                )
-            ],
-        ),
-        Message(
-            role="tool",
-            name="_stage1_gather",
-            tool_call_id="stage1_deadbeef",
-            content="[stage1 findings]",
-        ),
-        Message(
-            role="assistant",
-            content=None,
-            tool_calls=[
-                ToolCall(
                     id="skill_deadbeef",
                     name="_load_skill_prerequisite",
                     arguments={
@@ -626,10 +573,6 @@ def test_chat_with_tools_textifies_synthetic_tool_history(monkeypatch):
         {
             "role": "user",
             "content": "hi",
-        },
-        {
-            "role": "system",
-            "content": "[Synthetic context: _stage1_gather]\n[stage1 findings]",
         },
         {
             "role": "system",
@@ -1015,37 +958,3 @@ def test_chat_with_tools_raises_on_500_with_tool_history(monkeypatch):
     assert len(calls) == 1
     assert any(message["role"] == "tool" for message in calls[0]["json"]["messages"])
 
-
-def test_resolve_llm_config_loads_glm_5_cloud_profile():
-    config = resolve_llm_config("llm/ollama/glm-5-cloud/thinking.yaml")
-
-    assert isinstance(config, OllamaNativeConfig)
-    assert config.model == "glm-5:cloud"
-    assert config.thinking.mode == "toggle"
-
-
-def test_resolve_llm_config_loads_qwen_35_397b_cloud_profile():
-    config = resolve_llm_config("llm/ollama/qwen3.5-397b-cloud/thinking.yaml")
-
-    assert isinstance(config, OllamaNativeConfig)
-    assert config.model == "qwen3.5:397b-cloud"
-    assert config.thinking.mode == "toggle"
-    assert config.vision is True
-
-
-def test_resolve_llm_config_loads_deepseek_v4_flash_cloud_profile():
-    config = resolve_llm_config("llm/ollama/deepseek-v4-flash-cloud/thinking.yaml")
-
-    assert isinstance(config, OllamaNativeConfig)
-    assert config.model == "deepseek-v4-flash:cloud"
-    assert config.thinking.mode == "effort"
-    assert config.thinking.effort == "max"
-    assert config.vision is False
-
-
-def test_resolve_llm_config_loads_gpt_oss_cloud_profile():
-    config = resolve_llm_config("llm/ollama/gpt-oss-20b-cloud/think-medium.yaml")
-
-    assert isinstance(config, OllamaNativeConfig)
-    assert config.model == "gpt-oss:20b-cloud"
-    assert config.thinking.mode == "effort"

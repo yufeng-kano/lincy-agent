@@ -1,5 +1,5 @@
 from lincy.agent import build as build_module
-from lincy.core.schema import AgentConfig, DeepSeekConfig, OllamaNativeConfig
+from lincy.core.schema import AgentConfig, AnthropicConfig, OllamaNativeConfig
 
 
 def test_agent_supports_response_schema_requires_all_fallback_candidates():
@@ -10,10 +10,9 @@ def test_agent_supports_response_schema_requires_all_fallback_candidates():
             thinking={"mode": "toggle", "enabled": False},
         ),
         llm_fallbacks=[
-            DeepSeekConfig(
-                provider="deepseek",
-                model="deepseek-v4-flash",
-                thinking={"enabled": True, "effort": "max"},
+            AnthropicConfig(
+                provider="anthropic",
+                model="claude-haiku-4-5",
             )
         ],
     )

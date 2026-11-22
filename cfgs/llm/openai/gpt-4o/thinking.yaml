@@ -9,9 +9,4 @@ reasoning:
 capabilities:
   reasoning:
     supports_toggle: true
-    supported_efforts:
-      - low
-      - medium
-      - high
-    supports_max_tokens: false
   vision: true
