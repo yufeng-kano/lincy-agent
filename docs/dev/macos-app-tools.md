@@ -12,7 +12,7 @@
 
 ## 原則
 
-1. 設定放在 `tools.apple_apps`，不是 `features.*`
+1. 設定放在 `tools.apple_apps`
 2. 預設啟用，但只在 `sys.platform == "darwin"` 註冊（`agent/tool_setup.py`）
 3. 每個 app 一個工具、多個 action，不拆成大量零碎 tool；參數定義以各工具的 `*_TOOL_DEFINITION` 為準
 4. 寫入前若目標分類不明確，先跑 `catalog` 或 `search`
@@ -72,7 +72,7 @@ actions：`catalog`、`search`、`conflicts`、`get`、`create`、`update`。
 - `create` 必須指定 `calendar`；`update` 用 `event_uid`
 - `start` / `end` 輸入本地時間 ISO 格式（例如 `2026-04-20T14:00`）；讀回以 app timezone 輸出並帶 offset（例如 `2026-04-20T14:00:00+08:00`）
 - `conflicts` 檢查某個時段是否已有重疊事件，用嚴格重疊判斷，頭尾相接不算撞期；更新既有 event 時可帶 `exclude_event_uid`
-- `catalog` 回傳 `writable`、`color`、`path`、`source`，讓 agent 知道哪個 calendar 可寫；`description` 一律為 null（EventKit 不提供）
+- `catalog` 回傳 `writable`、`color`、`path`、`source`，讓 agent 知道哪個 calendar 可寫
 - `calendar` / `calendars` 可用名稱或 `source/title` 路徑；同名 calendar（例如 iCloud 與 Google 都有「工作」）在 search 會一起比對，`create` 會報錯並列出可用路徑
 - `uid` 是 EventKit `calendarItemIdentifier`
 - search / conflicts 回傳週期事件的各個 occurrence（帶 `recurring`）；`get` 回 series master。`update` 改標題、備註、地點、URL 會套用到整個 series；改 start / end / all_day 會被拒絕，避免拿某一次 occurrence 的時間把整個 series 搬走
@@ -175,7 +175,7 @@ actions：`catalog`、`search`、`get`、`export_attachment`、`trash`。
 - `search` 用 `scan_limit` 控制最多檢查幾封信，預設 300，上限 2000；檢查範圍是 scope 與日期區間內最新的 N 封，unread / flagged / 附件 / query 篩選在這個範圍內套用。`limit` 只控制回傳筆數
 - `date_after` / `date_before` 以本地時間解析；`YYYY-MM-DD` 視為本地整天，避免 UTC 造成日期少抓或多抓
 - `query` 預設只查寄件者與主旨；要查正文才設 `search_body=true`。此時正文沒下載到本機、標頭也不符的信會跳過，計入 `body_unavailable_count`；只要有一封，`matched_count_exact` 就是 false，`warning` 也會說明
-- `search` 回傳 `message_ref`（格式 `mailmsg:<ROWID>`，輸入也接受裸數字 ROWID；ROWID 即 Envelope Index `messages.ROWID`，也等於 Mail AppleScript 的 message `id`）。`get`、`export_attachment`、`trash` 都用它，不讓 agent 自行拼 Mail.app 內部位置
+- `search` 回傳 `message_ref`（格式 `mailmsg:<ROWID>`，輸入也必須是這個格式；ROWID 即 Envelope Index `messages.ROWID`，也等於 Mail AppleScript 的 message `id`）。`get`、`export_attachment`、`trash` 都用它，不讓 agent 自行拼 Mail.app 內部位置
 - `attachment_ids` 是 IMAP part 編號（例如 `2`、`1.2`），與 Envelope Index `attachments` 表一致；未下載到本機的附件匯出時會報錯
 - 轉寄附上的整封信（`message/rfc822` 且有檔名或 attachment disposition）算一個附件，匯出成 `.eml`，不拆開裡面的 part。沒有檔名的 inline `message/rfc822`（例如退信報告）依 IMAP 編號展開
 - 正文優先用 `text/plain`；所有純文字 part 去掉空白後都是空的，就改用 HTML part 轉出的文字。正文未下載到本機時，`get` 的 `content` 為 null，`content_error` 說明需在 Mail.app 開啟該信

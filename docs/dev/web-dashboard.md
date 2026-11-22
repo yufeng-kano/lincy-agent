@@ -46,7 +46,7 @@ Browser → uvicorn (app.server) → FastAPI
 | GET | `/api/context/composition` | 最新一筆 brain request 的 prompt 組成，見「Context 頁」 |
 | WS | `/ws` | 推送 `session_created`、`session_updated`、`live_token_update`、`agent_event` |
 
-- `MetricsCache` 還沒就緒時，除 `/api/context/composition` 外都回 503。
+- `MetricsCache` 還沒就緒時，dashboard REST 除 `/api/context/composition` 外都回 503。
 - Agent 頁用到的 control API 是 `channels`、`messages`、`events`、`turn/cancel`、`session/*`、`reload`，規格見 [host-runtime.md](host-runtime.md) 的「HTTP API」。
 
 ### 日期篩選語意
@@ -59,7 +59,7 @@ Browser → uvicorn (app.server) → FastAPI
 
 ### 實際服務的 provider
 
-`/api/requests` 與 `/api/sessions/{id}` 的每筆 response 除了 `provider` / `model`（設定上的主 profile）外，另回：
+`/api/requests` 與 `/api/sessions/{id}` 的每筆 response 除了 `model`（設定上的主 profile）外，另回：
 
 - `served_provider` / `served_model`：真正回應的 failover candidate（來自 `responses.jsonl`，見 [session-debug-logs.md](session-debug-logs.md)）。
 - `served_by_fallback`：`true` 走了 fallback、`false` 由主 profile 服務、`null` 代表**未知**（紀錄沒有 `served_candidate_index`，例如該 client 沒有 fallback chain）。`null` 時前端不顯示任何標記。
@@ -77,11 +77,11 @@ cost = base_input × input_rate + cache_read × cr_rate + cache_write × cw_rate
 
 價目表沒有 cache 費率時，cache tokens 以 input 費率計。
 
-每筆 response 依序取第一個有值的來源查價（`pricing.py` 的 `resolve_model_key`，由 `cache.py` 決定傳入哪組 provider/model）：
+每筆 response 依序取第一個有值的來源查價（`pricing.py` 的 `resolve_model_key`，由 `cache.py` 決定傳入哪個值）：
 
 1. `response.served_upstream`：gateway 回報的上游 `provider/model`，例如 `claude-code/claude-opus-5-5`。Kano Proxy profile 的 `model` 是 group alias（例如 `brain-agent`），價目表查不到，只能靠這個欄位。
-2. `served_provider` / `served_model`：實際回應的 failover candidate。
-3. `provider` / `model`：設定上的主 profile。
+2. `served_model`：實際回應的 failover candidate 的 model，以價目表 key 完全比對。
+3. `model`：設定上的主 profile 的 model，同樣完全比對。
 
 - 上游名稱的比對規則照 Kano Proxy 的 `resolve_model_price`：去掉 provider 前綴與 `[1m]` 這類 bracket 後綴，依序試裸 id、逐段去掉 id 自身的路徑、加 `anthropic` / `openai` / `xai` / `gemini` / `vertex_ai` / `openrouter` 前綴。Gemini（含 `antigravity` 上游）另外試去掉 effort / thinking 後綴與 `-preview` 變體。`openrouter/` 上游只接受完全相同的 key。
 - gateway 回報了上游、但價目表查不到時直接回 `None`，不退回主 profile：alias 本身沒有價格，退回去只會是猜測。
@@ -90,7 +90,7 @@ cost = base_input × input_rate + cache_read × cr_rate + cache_write × cw_rate
 - plain `chat()`（compactor、web_fetch_summarizer、recall 等）的 usage 也記錄並計價，前提是 provider 有回報（見 [session-debug-logs.md](session-debug-logs.md)）。
 - audio 與 vision 子代理的 client 沒有包 debug wrapper，不寫 `responses.jsonl`，dashboard 看不到它們的 cost。
 
-`pricing.py` 的 `builtin_pricing_overrides()` 補 LiteLLM 沒有的 model（目前是 DeepSeek V4），LiteLLM 有同名 key 時以 LiteLLM 為準。DeepSeek V4 用官方原價，不用折扣價。這類條目帶 `pricing_source=local_override`、`pricing_source_url` 與 stale 狀態，前端在 Total Cost 與 request breakdown 顯示。
+價目表只有 LiteLLM 一個來源。每筆 response 帶 `pricing_source`（`litellm` 或 `litellm_cache`）、`pricing_source_url` 與 `pricing_stale`（遠端抓取失敗、退回過期的本地 cache 時為 `true`）；session 與 dashboard 另回 `pricing_sources` 統計。前端在 Total Cost 卡片與 request breakdown 顯示來源。
 
 ### 增量讀取
 
@@ -103,7 +103,7 @@ JSONL 是 append-only，每個檔案追蹤 `byte_offset`，只讀新行。
 
 ### Live token 口徑
 
-`/api/live` 與 top bar 的 Token Bar 顯示 **brain 當前輪的 prompt token**，與 `AgentHandle.token_status()` 同一口徑（見 [token-only-context-policy.md](token-only-context-policy.md) 的「顯示口徑」）：
+`/api/live` 與 top bar 的 Token Bar 顯示 **brain 當前輪的 prompt token**，與 `AgentCore.get_token_status_text()` 同一口徑（見 [token-only-context-policy.md](token-only-context-policy.md) 的「顯示口徑」）：
 
 - 取最新 turn 的 brain responses 的 `max(prompt_tokens)`，直接讀 `responses.jsonl`，不等 `turns.jsonl`。`turns.jsonl` 只在 turn 結束才 append，以它為來源會讓 bar 整輪停在上一輪的數字。
 - 取 max 而非最後一筆，與 `agent/token_telemetry.py` 的 `TurnTokenUsage` 一致：turn 內若發生 compaction，prompt 不保證單調遞增。
@@ -145,7 +145,7 @@ JSONL 是 append-only，每個檔案追蹤 `byte_offset`，只讀新行。
 - `name == "gui_task"` → `agent = "gui_task"`。
 - 其餘事件一律 `agent = null`（brain 主軌）。
 
-這是在還原 `UiEventConsole.print_subagent_tool_call` / `print_subagent_tool_result`（`f"{label} {tool_name}"`）與 `print_gui_step`（固定 `gui_task`）的命名摺疊慣例。**改動這幾處命名時必須同步改 `_SUBAGENT_NAME_RE`**，否則子代理分頁會失效。
+這是在還原 `UiEventConsole.print_subagent_tool_call` / `print_subagent_tool_result`（`f"{label} {tool_call.name}"`）與 `print_gui_step`（固定 `gui_task`）的命名摺疊慣例。**改動這幾處命名時必須同步改 `_SUBAGENT_NAME_RE`**，否則子代理分頁會失效。
 
 ## Agent 頁
 
@@ -191,7 +191,6 @@ Vue 3 + Vite + Bun + shadcn-vue + Tailwind CSS + Chart.js + Pinia。
 | `/monitor/context` | MonitorContext | brain 最新一輪 prompt 組成 |
 | `/monitor/:id` | MonitorSession | 單一 session：turn timeline + expandable responses |
 | `/chat` | ChatPage | Agent 頁 |
-| `/settings` | SettingsPlaceholder | 預留 |
 
 Overview、Requests、Context 之間用 `MonitorTabs.vue` 切換。
 
@@ -206,7 +205,7 @@ Overview、Requests、Context 之間用 `MonitorTabs.vue` 切換。
 - 沒有 session 或沒有完成的 brain request 時回 `available: false`。
 - Token 數是估計值：ASCII 固定 3.6 chars/token；CJK 比率從**該筆 request 自己的 response**（同 `request_id` 的 `prompt_tokens`）反推校準，clamp 在 `[0.5, 3.0]` tok/char。找不到對應 response 或反推值超出範圍時，退回固定 1.5 tok/char 並標記 `calibrated: false`。
 - 校準基準必須是同一筆 request 的 response，不能用 turn 的 `max_prompt_tokens`：turn 記錄要等 turn 結束才落地，而且它是所有 round 的最大值，拿來分配這個 round 的 segment 會對不上。
-- 因此 `reported_prompt_tokens` 是這一筆 request 的實際 prompt token。最新 request 的 response 還沒回來時（tool loop 進行中），改用上一筆已完成的 brain request，確保畫面永遠是已經真實發生過的一次消耗。頁面同時顯示該筆的 `request_ts`。
+- 校準成功時各 segment 依比例分配，`total_tokens` 等於這筆 request 實際回報的 prompt token。最新 request 的 response 還沒回來時（tool loop 進行中），改用上一筆已完成的 brain request，確保畫面永遠是已經真實發生過的一次消耗。回應同時帶該筆的 `request_ts`。
 - **Segment 拆分對應 brain request 送給 LLM 的實際順序**：tool definitions → system prompt → `[Core Rules]` boot files → `read_startup_context` 工具結果 → `read_pinned_context` 工具結果 → 對話歷史 → 當前輪。讀的是 `requests.jsonl`（wire-level payload），不重新呼叫 `ContextBuilder.build()`。
   - system prompt、boot files、對話歷史由 `context/builder.py` 的 `ContextBuilder.build()` 組裝。
   - 每輪的動態注入區塊（`[Runtime Context]`、`[Timing Notice]`、`[Agent Notes]`、`[Recall]`、common ground 等）由 `agent/turn_overlay.py` 在 turn 開始時組好、存進該輪 user entry 的 metadata，再由 `build()` 接在該 entry 內容後面。舊輪的區塊原樣留在歷史；`_LATEST_TURN_MARKERS` 只掃最新一則 user message，所以舊輪區塊計入對話歷史。

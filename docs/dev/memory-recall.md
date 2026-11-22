@@ -22,7 +22,7 @@ brain 只知道載入 context 的東西，沒載入的記憶等於不存在。�
 |------|------|
 | 第一行 `# 今日現況`，四段順序固定，整檔 ≤ `tools.memory_edit.temp_memory_max_chars`（6000） | `src/lincy/memory/editor/service.py` `_validate_state_file()`：寫入後驗證，不合就整檔還原，回 `temp_memory_structure_invalid` / `temp_memory_too_large`。標題與段名取自 `STATE_FILE_TITLE` / `STATE_FILE_SECTIONS` |
 | 整份改寫：只接受 `overwrite` / `replace_block` / `create_if_missing`，其他 operation 回 `temp_memory_operation_invalid` | service 端 `_check_state_file_operations()` 在套用前擋下；prompt 端 `kernel/agents/memory_editor/prompts/system.md`；planner 拿到全文 |
-| 跨日後第一次改寫前，先把前一天的最後版本快照 | `_snapshot_state_file_before_rewrite()`（見下方「每日快照」） |
+| 跨日後第一次改寫前，先把前一天的最後版本快照 | `_apply_one_request()` 在套用前呼叫 `snapshot_stale_state_file()`（見下方「每日快照」） |
 | turn 內 rollback 還原完整內容 | `src/lincy/agent/turn_runtime.py` `_TurnMemorySnapshot` 對所有檔案存完整 bytes |
 | brain 何時寫、寫什麼、不寫什麼 | `kernel/agents/brain/prompts/system.md`「每輪檢查」與「temp-memory.md 寫入規範」 |
 
@@ -38,7 +38,7 @@ brain 只知道載入 context 的東西，沒載入的記憶等於不存在。�
 | quiet hours 前的 pre-sleep sync | `_handle_pre_sleep_sync()` |
 | 每日維護開頭 | `_perform_maintenance()` |
 | 結束或重啟 | `graceful_exit()`（計數只在記憶體，不先清就會隨重啟消失） |
-| 開新 session（維護的 context refresh、手動 new session） | `_perform_new_session()`，在清空對話前 |
+| 手動開新 session | `_perform_new_session()`，在清空對話前 |
 
 只有 memory_edit 結果 JSON 為 `status: ok` 且 `applied` 含 `memory/agent/temp-memory.md` 才算清償（`_settle_state_file_debt()` 歸零）。被 service 退回並還原的改寫是 `status: failed` 的 JSON，不是 `Error` 字串，所以用 `is_failed_memory_edit_result()` 判定並重試一次。模型沒呼叫工具、只改了別的檔或丟例外，都把債留到下一個點，不靜默歸零。
 
@@ -48,7 +48,7 @@ brain 只知道載入 context 的東西，沒載入的記憶等於不存在。�
 
 兩個觸發點：
 - 每日維護開頭，在清償狀態債之前。否則 03:00 的改寫會混進前一天的分區
-- brain 跨日後第一次改寫現況檔前（`_snapshot_state_file_before_rewrite()`）。補上 00:00 到 03:00 之間改寫造成的空窗
+- brain 跨日後第一次改寫現況檔前（`memory/editor/service.py` 的 `_apply_one_request()`）。補上 00:00 到 03:00 之間改寫造成的空窗
 
 ## recall 子代理
 
@@ -85,7 +85,6 @@ preempt 併入進行中 turn 的訊息沒有 overlay，也就沒有預抓；brai
 - `SessionManager.append_message()` 同時寫 `messages.jsonl` 與 `transcript.jsonl`；compaction 的 `rewrite_messages()` 只動前者。session rotate 重放保留歷史時 `transcript=False`。compaction 摘要不進 transcript
 - overflow retry 會把同一則用戶訊息重新加進對話：`append_message()` 以 (channel, sender, message) 比對最近 16 筆 transcript，相同就不重寫。換 session 時清空比對清單
 - `cleanup_sessions(..., debug_retention_days)`：`debug_retention_days` 不寫在 `cfgs/agent.yaml`，schema 預設 `min(7, retention_days)`。session 目錄未到 `retention_days` 但超過這個天數者，只刪 `requests.jsonl`（正式機曾累積到 16GB）；`responses.jsonl` 是 dashboard 用量圖的資料來源，留到 session 到期
-- 沒有 `transcript.jsonl` 的舊 session 可用 `scripts/backfill_transcripts.py <agent_os_dir> [--dry-run] [--force]` 從 `requests.jsonl` 還原（規則見腳本 docstring）
 
 ## kano-proxy
 
@@ -93,7 +92,7 @@ group `lincy` 的 group model `recall-agent`，profile 走 `/g/lincy/anthropic`�
 
 ## 實測
 
-2026-11-08，`ant-official/claude-haiku-5-5`，語料為正式機 memory/ 副本 + 三個 session 的回填 transcript，12 題已知答案、預抓模式（6 次工具呼叫上限）：
+2026-11-08，`ant-official/claude-haiku-5-5`，語料為正式機 memory/ 副本 + 三個 session 的 transcript，12 題已知答案、預抓模式（6 次工具呼叫上限）：
 
 | effort | 命中 | 平均耗時 | 用滿 6 次的題數 |
 |--------|------|----------|-----------------|

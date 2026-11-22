@@ -26,7 +26,6 @@
 - `title`：高層意圖，不是具體指令（「查火車時刻表」，不是「查 08:00-10:00 台北到新竹的班次存到 temp-memory」）。細節由 agent 依當下脈絡決定
 - `status`：`pending` / `completed`；recurring task complete 後重設為 `pending`
 - `due`：下次到期時間（local time）；`null` = 無期限
-- `completed_at`：最近一次完成時間
 - `source_app` / `source_id` / `source_label`：從 Calendar / Reminders / Notes / Photos 衍生的 follow-up 應帶上來源，heartbeat 看清單時才知道它從哪個外部 item 長出來
 
 ### Recurrence 格式
@@ -40,7 +39,7 @@
 | `every:Nh` / `every:Nm` | 固定間隔，從完成時間算起 | `every:2h` |
 
 - `create` 有 recurrence 但沒給 `due` 時，第一次 `due` 由 recurrence 從現在算出
-- Complete recurring task：記錄 `completed_at`，從完成時間算下一個 `due`，`status` 維持 `pending`，重排 wake-up
+- Complete recurring task：從完成時間算下一個 `due`，`status` 維持 `pending`，重排 wake-up
 - 一次性 task complete 後 `status=completed`，不再排程
 
 `complete` 只代表 agent 自己的工作完成（已送提醒、已查資料），不代表使用者目標已閉環。涉及用藥、健康、安全、行程、承諾，或仍需確認使用者是否完成時，另外用 `schedule_action` 排追蹤；`agent_note` 只保存狀態，不會喚醒 agent。

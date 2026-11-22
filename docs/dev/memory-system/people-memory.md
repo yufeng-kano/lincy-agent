@@ -23,7 +23,7 @@ memory/people/
 1. `resolve_user_selector()`：值符合 `^[a-z][a-z0-9_-]{0,31}$` 就直接當 `user_id`；否則比對 registry 的 `display_name` 與 `aliases`（不分大小寫），都沒有就由 `generate_user_id()` 從名稱產生新 id。每次都會更新該列的 `last_seen`
 2. `ensure_user_memory_file()`：`{user_id}/basic-info.md` 不存在時建立空白模板，並建立只含 `basic-info` 連結的 `index.md`
 
-`basic-info.md` 不在 `context.boot_files` 裡；要讓它常駐 context，得登記在 `state/pinned_context.json`（見 [architecture.md](architecture.md)「啟動載入」）。
+`basic-info.md` 不在 `context.boot_files` 裡；brain 用 `pin_context` 釘選後才每輪載入（登記在 `state/pinned_context.json`，見 [architecture.md](architecture.md)「啟動載入」）。
 
 ## `people/index.md`（registry）
 

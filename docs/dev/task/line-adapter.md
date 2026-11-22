@@ -6,7 +6,7 @@
 
 ## 背景
 
-LINE 沒有可用的個人帳號 API，只能操作 LINE Desktop。brain prompt 已有「LINE 頻道」段落（`kernel/agents/brain/prompts/system.md`），但 runtime 沒有 LINE adapter，目前只有 `console`、`gmail`、`discord`、`scheduler` 四個 adapter（`src/lincy/agent/adapters/`）。
+LINE 沒有可用的個人帳號 API，只能操作 LINE Desktop。runtime 沒有 LINE adapter，目前只有 `console`、`gmail`、`discord`、`scheduler` 四個 adapter（`src/lincy/agent/adapters/`）；brain prompt 也沒有 LINE 頻道段落，實作時要在「頻道與發話者識別」加一段並附 migration。
 
 ## 與現有架構的接點
 
@@ -20,7 +20,7 @@ LINE 沒有可用的個人帳號 API，只能操作 LINE Desktop。brain prompt 
 
 - **新訊息偵測**：通知中心、Dock badge、AX 讀 LINE 視窗，三選一或組合；確認有新訊息才跑 GUI 任務讀內容
 - **發送失敗**：重試次數、間隔、超過上限後怎麼保存與通知
-- **讀取結果格式**：GUI 任務回報的發送者與內容如何轉成 `InboundMessage`，貼圖與圖片標記（brain prompt 已約定 `[sticker]`、`[image]`）
+- **讀取結果格式**：GUI 任務回報的發送者與內容如何轉成 `InboundMessage`，貼圖與圖片怎麼標記
 - **設定**：`channels.line` 的欄位（開關、輪詢間隔）
 
 ## 完成條件

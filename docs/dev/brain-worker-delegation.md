@@ -22,7 +22,7 @@ Brain 沒有 shell 工具，所有指令執行、瀏覽器與桌面 UI 工作都
 - Dispatch 立即回傳 `[WORKER DISPATCHED] worker-N (...)`，背景 daemon thread 跑 `WorkerRunner.run`
 - 完成後把 `format_worker_result` 的內容包成 `InboundMessage(channel="worker", sender="system")` 塞回 queue；brain 於後續 turn 收到 `[worker, from system]` 訊息再接續處理
 - 併發上限 `agents.worker.task_max_concurrency`（`BoundedSemaphore`）；超過回傳 `[WORKER BUSY]`，不排隊
-- `create_worker_tool(queue=None)` 時同步執行（測試用）
+- `create_worker_tool()` 一定要傳 `queue`，沒有同步執行模式
 - 結果標頭：`[WORKER SUCCESS|TRUNCATED|FAILED|CANCELLED]`；背景執行本身拋例外時為 `[WORKER ERROR]`
 
 ## 中途控制：`worker_cancel` / `worker_append`
@@ -93,7 +93,7 @@ brain --worker--> worker --gui_task (同步)--> GUIManager
 - **續跑**：`PAUSED` 或 `BLOCKED` 時預設帶同一個 `session_id` 再呼叫，intent 寫新指示；report 顯示方向錯誤（錯的 app、頁面或做法）才開新 session
 - **attempt 語意**：同一 session 續跑不限次數；不帶 `session_id` 的呼叫開新 session，每個任務合計至多 2 個（含第一個）。總步數由 worker 的 turn 上限間接管住
 - **跨 worker 接續**：worker 被截斷或取消時，強制回報 prompt 要求帶出未完成 GUI session 的 `session_id` 與狀態。brain 看到 `PAUSED` 的 GUI session 不當失敗處理，以原任務單加上「續跑 GUI session <id>」重新委派
-- `gui_task` 同步執行，註冊在共用 registry；GUI 關閉（`gui_manager_instance is None`）時不註冊，worker 也看不到
+- `gui_task` 同步執行，註冊在共用 registry；GUI 關閉時（`agent/build.py` 沒有建 `GUIManager`）不註冊，worker 也看不到
 - **Slot 佔用**：`gui_task` 等待共用 `gui_lock` 最多 `agents.gui_manager.lock_wait_seconds` 秒（預設 300），逾時回 `[GUI BUSY]` 且不執行。等待期間該 worker 持續佔住一個 `task_max_concurrency` slot，brain 可能收到 `[WORKER BUSY]`
 
 ## Worker 共用筆記

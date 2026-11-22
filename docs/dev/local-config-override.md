@@ -40,16 +40,16 @@ list 不做元素級合併：`llm_fallbacks`、`boot_files` 這類欄位做 appe
 ## 邊界
 
 - 合併後的設定以 schema 的 `extra="forbid"` 驗證：override 打錯 key 會在啟動（或 `lincy check`）時報錯，不會 silent ignore
-- 已從 schema 移除的 key 列在 `_RETIRED_CONFIG_PATHS`，讀取時丟棄並印 warning。原因是 `load_config()` 在 kernel migration 之前跑，而 `cfgs/agent.override.yaml` 不在 migrator 掃描範圍內
+- 已從 schema 移除的 key 不會自動丟棄：override 裡留著舊 key，啟動就報錯，要手動刪掉
 - 不支援「刪除 key」語義（沒有 null sentinel）
 - **不覆蓋 `cfgs/llm/**`**。本機要用不同的 provider profile，就在 `cfgs/llm/` 下自建檔案再由 override 指過去；多一層 provider config override 只會讓實際生效值難以追查。本機 profile 命名為 `*.override.yaml`（如 `cfgs/llm/kano-proxy/brain.override.yaml`），同一條 `.gitignore` 規則會忽略
 - **不放 API key**，key 一律走 `.env`
 
 ## 讀取路徑
 
-所有 `agent.yaml` 讀取者都走 `load_raw_agent_config()`，避免 agent 程序與周邊工具對同一個值（如 `app.agent_os_dir`、`app.timezone`）看法不一致：
+所有 `agent.yaml` 讀取者都走 `load_raw_agent_config()`，避免 agent 程序與周邊工具對同一個值（如 `app.agent_os_dir`）看法不一致：
 
-- `load_config()` / `load_app_timezone()`（`src/lincy/core/config.py`）
+- `load_config()`（`src/lincy/core/config.py`）
 - CLI 取 web server 位址（`src/lincy/host/cli.py` 的 `_base_url()`）
 
 Web dashboard 不另外讀 yaml，直接用 host 已載入的 `AppConfig`（`WebSettings.from_config(config)`）。

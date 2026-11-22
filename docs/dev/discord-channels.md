@@ -62,12 +62,19 @@ Thread 與論壇貼文有自己的 channel id，各自登記，不繼承上層�
 - `all` 頻道：編輯寫進 history 後，下一次巡看會送出，只有編輯也算一批。
 - `mention_only` 頻道：只存提到 agent 的編輯，不觸發 brain，跟著下一次被 tag 的批次送出。
 
-## 重啟補抓（backfill）
+## 重啟補抓（catch-up 與 backfill）
 
-啟動時對每個已登記頻道，從 `last_seen_message_id` 之後抓最多 100 則，再走一次 `_handle_message`。`last_seen_message_id` 只往較新的 snowflake 移動；已存成 `message_create` 的 id 一律跳過。
+`on_ready` 後 `_startup_catchup()` 只跑一次，依序：
 
+1. `_catchup_unreviewed_dm_events()`：DM 頻道 history 裡 `last_reviewed_seq` 之後、還沒送 brain 的事件（例如 debounce 期間程式中斷），立即送一批。cursor 沒設或遺失的 DM 頻道不重送舊 history：cursor 直接對齊到最新事件，不送 brain。
+2. `_catchup_unreviewed_mentions()`：`mention_only` 頻道裡有已存、但還沒送 brain 的 tag，立即送一批。`all` 頻道交給定時巡看，`mute` 與硬白名單外的頻道不送。
+3. 等 3 秒讓 gateway 先送完積壓的訊息，再跑 `_backfill_missed_messages()`：對每個有 `last_seen_message_id` 的已登記頻道，抓之後最多 100 則，依序走 `_handle_message`。
+
+不變量：
+
+- `last_seen_message_id` 只往較新的 snowflake 移動。
+- backfill 跳過 history 裡已存的 message id，同一則訊息不會存兩次。
 - 被過濾掉的訊息（`mute`、`mention_only` 裡沒 tag 的）不存，但仍用 `advance_seen_cursor()` 推進 `last_seen_message_id`。否則重啟時會重抓舊閒聊，100 則的窗口也可能擠掉較新的 tag。
-- backfill 之前先跑 `_catchup_unreviewed_mentions()`：`mention_only` 頻道裡有已存、但還沒送 brain 的 tag（例如 debounce 期間程式中斷），立即送一批。`all` 頻道交給定時巡看，`mute` 與硬白名單外的頻道不送。
 
 ## `discord_listen` 工具
 

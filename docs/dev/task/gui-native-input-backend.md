@@ -28,4 +28,4 @@ pyobjc 原生後端（AX 樹 + 截圖 + 真實鍵鼠，`src/lincy/gui/`）已實
 
 - [ ] `gui-computer-use.md` 的真機回歸清單全部通過
 - [ ] 回歸發現的問題已修正
-- [ ] 本任務檔刪除，`gui-computer-use.md` 移除「待執行」字樣
+- [ ] 本任務檔刪除並從 [index.md](index.md) 移除

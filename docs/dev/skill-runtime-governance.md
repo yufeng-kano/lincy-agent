@@ -52,7 +52,6 @@ description: "..."        # 最多 1024 字元；建議第三人稱
 
 - workspace 初始化與 kernel migration 完成後（`workspace/initializer.py`）
 - host validate stage，boot files 載入前（`host/stages.py`）
-- runtime skill rescan 後（見下方 Hot Reload）
 
 agent 不應手動編輯 `personal-skills/index.md`，只需維護各 skill 目錄內的 `SKILL.md` 與補充檔案。
 
@@ -67,13 +66,12 @@ tools:
         tool: send_message
         when:
           channel: discord
-        enforcement: require_context
 ```
 
 - `skill`：引用的 skill name
 - `tool`：要治理的工具名
 - `when`：工具參數精確比對（每個 key 都要相等）；空 dict 表示一律命中
-- `enforcement`：只有 `require_context` 會觸發 preflight；`advisory` 目前不做任何事
+- 每條命中的 rule 都觸發 preflight，沒有其他強度選項
 
 Registry 載入時若 rule 引用的 skill 不存在 → log warning，不 crash（skill 可能稍後安裝）。
 
@@ -96,17 +94,9 @@ Registry 載入時若 rule 引用的 skill 不存在 → log warning，不 crash
 - 模型透過 `read_file` 讀過該 skill 的 `SKILL.md` 且有 result → 已載入
 - 這些訊息被 compact 掉後 → 下次受管工具出現時重新注入
 
-## Hot Reload
+## 載入時機
 
-由 `context.skill_rescan` 控制，預設與目前設定都是 `false`。
-關閉的原因：rescan 會重建 personal index 並 reload boot files，改動 prompt prefix 造成 cache miss。
-
-開啟時，每則 inbound 處理前比對所有 root 下 `SKILL.md` 的 mtime：
-
-- 有新增、刪除或修改 → 重新載入 registry、重建 personal index、reload boot files
-- 不使用 filesystem watcher
-
-關閉時，skill 變動要等下次 host 啟動才生效。
+Skill registry 只在 `AgentCore` 建構時（build 階段）載入一次，沒有 runtime rescan。新增、刪除或修改 skill 要等下次 host 啟動才生效。
 
 ## 邊界
 

@@ -37,7 +37,6 @@ brain --screenshot_by_subagent--> GUIWorker (worker.py，vision describe，僅�
 | `type_text` | `text` | `CGEventKeyboardSetUnicodeString` 直塞字元，每塊至多 20 個 UTF-16 unit；`\n` 送 Return |
 | `press_key` | `key` | 修飾鍵 + 主鍵，見下 |
 | `set_input_source` | `source_id` | 例 `com.apple.keylayout.ABC` |
-| `wait` | `seconds` | 0.1-10 秒；`allow_wait_tool: false` 時不提供 |
 | `done` / `fail` / `report_problem` | `summary` / `reason` / `problem`，皆可帶 `report` | 終止工具 |
 
 - **刻意不提供**：直接設欄位值（人做不到，也容易回成功但沒改值）、元素的次要動作（AXPress 等）、存截圖到路徑、任何 shell。填欄位一律「點、`Command+A`、打字」。理由：backend 只有真實輸入，模型看到的狀態就是真的狀態，失敗模式只剩點錯位置或打錯字。
@@ -62,7 +61,6 @@ brain --screenshot_by_subagent--> GUIWorker (worker.py，vision describe，僅�
 - **index 生命週期**：每份快照都從 1 重新編號，同一個 index 在不同快照是不同元素。因此 `click` / `scroll` 帶 index 時必須同時帶 `state`（讀取該 index 的 `State N`），不等於最新 `snapshot_id` 就 `StaleIndexError`，轉成工具錯誤且不送任何點擊。只檢查 index 是否在範圍內不夠：舊 index 會靜默對到新快照的另一個元素。
 - **畫面外的點**：index 的 bbox 中心或給定的 x/y 不在主螢幕範圍內就拒絕並要求先捲動。真游標會被夾到螢幕邊緣，否則會點到 Dock 或選單列。Chrome / Electron 會回報整份 DOM，畫面外元素很常見。
 - **單一螢幕**：截圖、`screenshot_scale`、視窗放大、畫面外檢查都用主螢幕（`NSScreen.screens()[0]`，原點 (0,0)），不用 `mainScreen`（key window 所在螢幕）。多螢幕時目標視窗會被移到主螢幕，模型永遠看得到它在操作的那塊螢幕。
-- `set_marks: true` 時用 Pillow 把 index 畫在截圖上（Set-of-Marks），預設關。
 
 ## 座標系統
 

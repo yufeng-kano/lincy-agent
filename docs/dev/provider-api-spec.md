@@ -31,7 +31,7 @@ provider config 類別都在 `src/lincy/core/provider_schema.py`，client 在 `s
 | **prompt_cache_retention** | `"in_memory"`（預設，≤1h）或 `"24h"`（extended） | 官方文件 | 同上 | 高 | 是（24h 僅 GPT-5+, GPT-4.1） |
 | Cache 計費 | write 免費；read 依模型折扣 | 官方文件 | [Pricing](https://openai.com/api/pricing/) | 高 | 是 |
 | Cache usage 回傳 | `prompt_tokens_details.cached_tokens`；不回傳 write tokens | 官方文件 + 實測 | 同上 | 高 | 否 |
-| `cache_control` 容忍 | content block 上的 Anthropic 式 `cache_control` 被 silent ignore，不報錯 | 實測 | `scripts/verify_openai_cache.py` | 中 | 否 |
+| `cache_control` 容忍 | content block 上的 Anthropic 式 `cache_control` 被 silent ignore，不報錯 | 實測 | 2026-04-05 本機實測 | 中 | 否 |
 
 ### 2. 本專案 adapter 規則
 
@@ -39,8 +39,9 @@ provider config 類別都在 `src/lincy/core/provider_schema.py`，client 在 `s
 |------|------|-----------|------|
 | 送 `reasoning_effort` 頂層欄位 | `OpenAICompatibleClient` 送 `reasoning_effort` | `src/lincy/llm/providers/openai_compat.py` | 符合 Chat Completions 官方格式 |
 | `enabled=false` 需要 override | 驗證要求有 `provider_overrides.openai_reasoning_effort`；override 存在時優先於 `reasoning.effort` | `OpenAIConfig.validate_reasoning()` + `src/lincy/llm/providers/openai.py` | 本專案規則，非 API 限制 |
-| `reasoning.effort` 值 | config 接受 low/medium/high/xhigh/max 並原樣送成 `reasoning_effort`；`max` 屬 passthrough，OpenAI 官方未列為 Chat Completions effort | `OpenAIReasoningConfig` + `src/lincy/llm/providers/openai.py` | 上游不支援會回 request error；`capabilities.reasoning.supported_efforts` 只是提示，不作 hard gate |
+| `reasoning.effort` 值 | config 接受 low/medium/high/xhigh/max 並原樣送成 `reasoning_effort`；`max` 屬 passthrough，OpenAI 官方未列為 Chat Completions effort | `OpenAIReasoningConfig` + `src/lincy/llm/providers/openai.py` | 上游不支援會回 request error；effort 不做 hard gate |
 | reasoning 不提供 `max_tokens` | `OpenAIReasoningConfig` 沒有 `max_tokens` 欄位 | `src/lincy/core/provider_schema.py` | Chat Completions 沒有 reasoning token budget |
+| capabilities 驗證 | 設 `reasoning` 時必須有 `capabilities`；`capabilities.reasoning` 只有 `supports_toggle`，設 `reasoning.enabled` 時必須為 `true` | `OpenAIConfig.validate_reasoning()` | |
 | `max_completion_tokens` 切換 | `use_max_completion_tokens: true` 時，`max_tokens` 改送成 `max_completion_tokens` | `src/lincy/llm/providers/openai.py` | GPT-5+ 必要 |
 | `prompt_cache_retention` | agent `cache.enabled` 且 `cache.ttl: "24h"` 時，組裝層傳 `prompt_cache_retention="24h"` 給 `OpenAIClient`；其他情況送 `null` | `src/lincy/agent/build.py` + `src/lincy/llm/providers/openai.py` | 不走 breakpoint path |
 | 多個開頭 system message | 合併成一則 | `merge_leading_system_messages()`（`openai_compat.py`） | 官方未文件化多 system message |
@@ -50,49 +51,8 @@ provider config 類別都在 `src/lincy/core/provider_schema.py`，client 在 `s
 
 | 項目 | 事實 | 來源類型 | 可信度 | 備註 |
 |------|------|---------|--------|------|
-| GPT-5.1 cache hit rate | 同 prefix 第二次呼叫 99.2% hit；跨 turn prefix 穩定 98.5%+ | 實測 | 高 | `scripts/verify_openai_cache.py` |
+| GPT-5.1 cache hit rate | 同 prefix 第二次呼叫 99.2% hit；跨 turn prefix 穩定 98.5%+ | 實測 | 高 | 2026-04-05 本機實測 |
 | write tokens | OpenAI 不回傳，adapter 記為 0 | 實測 | 高 | 成本公式 `base = prompt - read - write` 對 OpenAI 成立 |
-
----
-
-## DeepSeek
-
-### 1. 官方 API 事實
-
-| 項目 | 事實 | 來源類型 | 來源連結 | 可信度 | 備註 |
-|------|------|---------|---------|--------|------|
-| Endpoint | `POST /chat/completions` | 官方文件 | [Create Chat Completion](https://api-docs.deepseek.com/api/create-chat-completion) | 高 | OpenAI-format base URL 為 `https://api.deepseek.com` |
-| Auth | `Authorization: Bearer {api_key}` | 官方文件 | [Your First API Call](https://api-docs.deepseek.com/) | 高 | |
-| 現行模型 | `deepseek-v4-flash`, `deepseek-v4-pro` | 官方文件 | [Models & Pricing](https://api-docs.deepseek.com/quick_start/pricing) | 高 | `deepseek-chat` / `deepseek-reasoner` 為相容別名，官方公告 2026-07-24 棄用 |
-| Thinking toggle | `thinking: {"type": "enabled"\|"disabled"}` | 官方文件 | [Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode) | 高 | 預設 enabled |
-| Thinking effort | 頂層 `reasoning_effort: "high"\|"max"` | 官方文件 | 同上 | 高 | `low`/`medium` 映射到 `high`，`xhigh` 映射到 `max` |
-| Thinking 輸出 | 回應 message 的 `reasoning_content`，與 `content` 同層 | 官方文件 | [Create Chat Completion](https://api-docs.deepseek.com/api/create-chat-completion) | 高 | tool-call thinking 回合需回放 |
-| Thinking 不支援取樣參數 | thinking mode 不支援 `temperature`, `top_p`, `presence_penalty`, `frequency_penalty` | 官方文件 | [Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode) | 高 | 可能不報錯但不生效 |
-| Tool calls | OpenAI function calling format，支援 `strict` beta | 官方文件 | [Function Calling](https://api-docs.deepseek.com/guides/function_calling/) | 高 | strict 需 beta base URL |
-| JSON Output | `response_format: {"type": "json_object"}` | 官方文件 | [JSON Output](https://api-docs.deepseek.com/guides/json_mode/) | 高 | 需在 prompt 明確要求 JSON |
-| Context cache | 自動啟用；usage 回 `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`，`prompt_tokens = hit + miss` | 官方文件 | [Context Caching](https://api-docs.deepseek.com/guides/kv_cache) | 高 | |
-
-### 2. 本專案 adapter 規則
-
-| 項目 | 規則 | 程式碼位置 | 備註 |
-|------|------|-----------|------|
-| Provider 名稱 | 獨立 `provider: deepseek`，不共用 `openai` config | `DeepSeekConfig` + `src/lincy/llm/providers/deepseek.py` | DeepSeek 有專屬 thinking/cache 規則 |
-| Base URL | `https://api.deepseek.com`，client 自行附加 `/chat/completions` | `src/lincy/llm/providers/deepseek.py` | validator 拒絕 `/v1` 或 `/chat/completions` 結尾 |
-| Thinking config | YAML 用 `thinking.enabled` 與 `thinking.effort`；enabled 時 effort 必填且只允許 `high` / `max`，disabled 時不得設 effort | `DeepSeekConfig.validate_reasoning()` | 不接受官方會自動映射的 effort 值 |
-| Thinking payload | enabled 送 `thinking.type=enabled` 與 `reasoning_effort`；disabled 只送 `thinking.type=disabled` | `src/lincy/llm/providers/deepseek.py` | |
-| Temperature / vision | thinking enabled 時設 `temperature` 早停報錯；`vision: true` 早停報錯 | `DeepSeekConfig.validate_reasoning()` | 避免 silent no-op |
-| Reasoning 回放 | assistant tool-call history 用 `reasoning_content` 欄位 | `src/lincy/llm/providers/deepseek.py` | 避免 thinking tool 回合 400 |
-| 合成 tool call 回放 | thinking enabled 時，assistant tool-call history 沒有可回放的 `reasoning_content` 就送空字串 | `src/lincy/llm/providers/deepseek.py` | boot / pinned context / skill prerequisite 等系統合成 tool call 沒有模型 reasoning |
-| Structured outputs | `response_schema` 不支援，早停報錯 | `src/lincy/llm/providers/deepseek.py` | JSON Output 不是 JSON Schema 介面 |
-| Cache metrics | `prompt_cache_hit_tokens` → `cache_read_tokens`，`cache_write_tokens=0` | `src/lincy/llm/providers/deepseek.py` | 不回傳 write tokens |
-
-### 3. 實測資訊
-
-| 項目 | 事實 | 來源類型 | 可信度 | 備註 |
-|------|------|---------|--------|------|
-| `deepseek-v4-flash` no-thinking | `thinking.type=disabled` + JSON Output 回 `200` | 本機實測 | 高 | 2026-05-12，回傳 hit/miss tokens |
-| `deepseek-v4-pro` thinking/max | `thinking.type=enabled` + `reasoning_effort=max` 回 `200` 且含 `reasoning_content` | 本機實測 | 高 | 2026-05-12 |
-| thinking tool-result continuation | 最後一則為 tool result、前一則 assistant tool call 缺 `reasoning_content` 時回 `400`；送 `reasoning_content: ""` 回 `200` | lincy 實測 | 高 | 2026-05-12，錯誤訊息 `The reasoning_content in the thinking mode must be passed back to the API.` |
 
 ---
 
@@ -122,7 +82,7 @@ provider config 類別都在 `src/lincy/core/provider_schema.py`，client 在 `s
 
 ### 2. 本專案 adapter 規則
 
-Heyroute 與 Kano Proxy（`/anthropic` surface）的 client 繼承 `AnthropicClient`，以下規則三者共用。
+Kano Proxy（`/anthropic` surface）的 client 繼承 `AnthropicClient`，以下規則兩者共用。
 
 | 項目 | 規則 | 程式碼位置 | 備註 |
 |------|------|-----------|------|
@@ -135,47 +95,13 @@ Heyroute 與 Kano Proxy（`/anthropic` surface）的 client 繼承 `AnthropicCli
 | Vision | YAML 用 plain `vision: true` | `LLMProviderConfig` | |
 | Audio | 沒有 audio block；audio part 由 adapter raise | `src/lincy/llm/providers/anthropic_messages.py` | 音訊走 OpenAI-compatible provider |
 | Thinking block round-trip | 回應的 `thinking`（含 `signature`）與 `redacted_thinking` block 原樣存進 `reasoning_details`；thinking 啟用時，重放 assistant 訊息把有簽名的 thinking block 放在 content 最前面，再接 text 與 tool_use。無簽名的 thinking block 不重放 | `src/lincy/llm/providers/anthropic_messages.py` | Anthropic 要求 tool-use 輪的 thinking block 原樣送回；Kano Proxy 前接 Gemini 時，functionCall 的 `thoughtSignature` 也掛在相鄰 thinking block |
-| Tool result 合併 | 連續的 `role: "tool"` message 合併成單一 user message 的多個 `tool_result` block；遇到 assistant / user message 才開新的 | `convert_messages()`（`anthropic_messages.py`） | 平行 tool use 的正規形狀；Heyroute 硬性要求 |
+| Tool result 合併 | 連續的 `role: "tool"` message 合併成單一 user message 的多個 `tool_result` block；遇到 assistant / user message 才開新的 | `convert_messages()`（`anthropic_messages.py`） | 平行 tool use 的正規形狀 |
 | Tool result cache breakpoint | `role: "tool"` 的 `Message.cache_control` 輸出在該則的 `tool_result` block 上；合併時只有帶標記的那一個 block 有 `cache_control` | `src/lincy/llm/providers/anthropic_messages.py` | 由 `advance_cache_breakpoint(include_tool_results=True)` 設定，固定 5 分鐘 TTL |
-| Breakpoint TTL clamp | `anthropic` / `heyroute` / `kano_proxy` / `openrouter` 是 breakpoint provider，最大 TTL `1h`；設定 `24h` 會 clamp 並 warning | `resolve_breakpoint_cache_ttl()`（`src/lincy/context/cache_breakpoints.py`） | 非 breakpoint provider 不送 `cache_control` |
+| Breakpoint TTL clamp | `anthropic` / `kano_proxy` / `openrouter` 是 breakpoint provider，最大 TTL `1h`；設定 `24h` 會 clamp 並 warning | `resolve_breakpoint_cache_ttl()`（`src/lincy/context/cache_breakpoints.py`） | 非 breakpoint provider 不送 `cache_control` |
 
 ### 3. 逆向/實測資訊
 
 無。
-
----
-
-## Heyroute
-
-heyroute.ai 沒有可取得的 API 文件。本專案把它建模為 Anthropic Messages API 相容 gateway；可用性以下方實測為準。
-
-### 1. 官方 API 事實
-
-無公開文件。
-
-### 2. 本專案 adapter 規則
-
-| 項目 | 規則 | 程式碼位置 | 備註 |
-|------|------|---------|------|
-| Provider 名稱 | 獨立 `provider: heyroute`，`HeyrouteConfig(AnthropicConfig)` / `HeyrouteClient(AnthropicClient)` | `src/lincy/core/provider_schema.py` + `src/lincy/llm/providers/heyroute.py` | 不把 `anthropic` config 改成多個 API 形狀 |
-| Base URL | 預設 `https://heyroute.ai/`，validator 去除尾端 `/` 並拒絕 `/v1`、`/v1/messages` 結尾，client 附加 `/v1/messages` | `HeyrouteConfig` + `src/lincy/llm/providers/anthropic.py` | |
-| API key env | 預設 `HEYROUTE_API_KEY` | `HeyrouteConfig` | |
-| Payload / response | 重用 Anthropic adapter（見上方 Anthropic 規則） | | |
-| Prompt cache | 列入 `BREAKPOINT_CACHE_PROVIDERS`；不列入 `TOOL_RESULT_BREAKPOINT_PROVIDERS` | `src/lincy/context/cache_breakpoints.py` | tool result breakpoint 未實測 |
-
-### 3. 實測 / 逆向資訊
-
-2026-08-09 對 `https://heyroute.ai/v1/messages` 逐項 bisect（重放真實失敗的 brain request，Claude-Max20x key）：
-
-| 項目 | 實測結果 | 備註 |
-|------|---------|------|
-| 平行 tool_use 的 tool_result 擺放 | **同一個 assistant turn 的所有 `tool_result` 必須在同一個 user message**；拆成多個 user message 一律 `HTTP 400 invalid_request` | 比 api.anthropic.com 嚴格（官方端點會自行合併連續 user turn） |
-| 連續同 role message（純 text） | 可接受 | 400 只由拆開的 tool_result 觸發 |
-| 錯誤格式 | `{"error": {"type": "invalid_request", "message": "请求无效，请检查请求参数。 (code: invalid_request, request id: ...)"}, "type": "error"}` | 不指出違規欄位，只能靠 bisect |
-| Endpoint / auth / thinking / effort / cache_control | 與 Anthropic native shape 相容：`x-api-key` + `anthropic-version`、`thinking: adaptive`、`output_config.effort: xhigh`、`cache_control` 含 `ttl: 1h` 均回 200，usage 有 `ephemeral_1h_input_tokens` | |
-| max_tokens | 128000 可接受 | |
-| 模型 entitlement | key 逐一白名單；`claude-opus-5[1M]` / `claude-sonnet-5[1M]` 回 `HTTP 403 token_model_forbidden`，允許清單為 `claude-fable-5, claude-haiku-4-5, claude-opus-5, claude-sonnet-5` | `[1M]` 後綴視為獨立模型名 |
-| Temperature | `temperature != 1` 在 claude-5 系列（fable-5 / sonnet-5）回 400；`claude-sonnet-4-6` 不受限 | adapter 在 thinking active 時已省略 temperature |
 
 ---
 
@@ -200,7 +126,7 @@ kano-proxy 是自架 gateway，有兩個 surface：`/anthropic`（Anthropic Mess
 | API key env | 預設 `KANO_PROXY_API_KEY` | `KanoProxyConfig` | 不 fallback 到 `ANTHROPIC_API_KEY` |
 | Session metadata | 在 `llm_session` 範圍內時，request body 加 `metadata.user_id`（見 § 4） | `KanoProxyClient._build_request()` | |
 | Prompt cache | 列入 `BREAKPOINT_CACHE_PROVIDERS` 與 `TOOL_RESULT_BREAKPOINT_PROVIDERS`（目前為 `anthropic`、`kano_proxy`）。組裝層只在 primary 與所有 `llm_fallbacks` 的 provider 都在清單內時，才讓 recall 與 worker 在最新 tool result 上多加一個 breakpoint | `src/lincy/context/cache_breakpoints.py` + `src/lincy/agent/build.py` | |
-| Reasoning origin | `LLMResponse.served_upstream` 讀自上述 header；`served_by` / `reasoning_origin` 為 `{candidate}#{model} via {provider}/{model}`。同一 candidate 下只回放與最近一次回應相同 upstream 的 thinking signature；本程序尚未觀察到 upstream 時全部回放，被拒後仍有一次去除 thinking 的重送 | `src/lincy/llm/failover.py` + `src/lincy/llm/providers/anthropic.py` | 沒有 `via` 的 origin 在觀察到 upstream 後視為外來、不回放 |
+| Reasoning origin | `LLMResponse.served_upstream` 讀自上述 header；`served_by` / `reasoning_origin` 為 `{candidate}#{model} via {provider}/{model}`；`{candidate}` 是 candidate 的 failover key，不含 API key 明文。同一 candidate 下只回放與最近一次回應相同 upstream 的 thinking signature；本程序尚未觀察到 upstream 時全部回放，被拒後仍有一次去除 thinking 的重送 | `src/lincy/llm/failover.py` + `src/lincy/llm/providers/anthropic.py` | 沒有 `via` 的 origin 在觀察到 upstream 後視為外來、不回放 |
 
 ### 3. 實測 / 逆向資訊
 
@@ -215,7 +141,7 @@ kano-proxy 是自架 gateway，有兩個 surface：`/anthropic`（Anthropic Mess
 - `KanoProxyClient` 在 request body 加 `metadata.user_id`，取自 `llm_session` 範圍。識別是 agent 名稱與 session/task ID 的 sha256（64 個 hex 字元），不含使用者姓名、prompt 或金鑰
 - Brain 用持久化 session ID；續聊、resume、tool loop 與重試沿用，新 session 切換。沒有 session store 時用 instance 內固定 UUID
 - GUI manager 用 GUI session ID，resume 沿用
-- 其他進入點每次呼叫各自建立 UUID：worker 每次任務、init、recall、memory editor 每次 plan、compactor、worker notes 壓縮、記憶同步、空回覆補答、vision / audio 子代理、GUI worker、web-fetch summarizer、Apple Notes 摘要
+- 其他進入點每次呼叫各自建立 UUID：worker 每次任務、init、recall、memory editor 每次 plan、compactor、worker notes 壓縮、記憶同步、vision / audio 子代理、GUI worker、web-fetch summarizer、Apple Notes 摘要
 - 子任務結束後恢復外層識別；並行執行以 `ContextVar` 隔離，不修改共用 client 狀態
 - 不在 `llm_session` 範圍內的呼叫不送 metadata。新增 agent 進入點時必須包 `llm_session`
 - 固定識別只修正 Codex session 路由。cache hit 仍取決於相同 prompt 前綴與上游快取狀態，不承諾命中率
@@ -229,44 +155,6 @@ kano-proxy 是自架 gateway，有兩個 surface：`/anthropic`（Anthropic Mess
 | `/anthropic` 無音訊 | Anthropic surface 不接也不轉音訊，包括 antigravity target | kano-proxy `docs/api.md` | 高 | 音訊一律走 `/openai/v1` |
 | 本專案 provider | `provider: kano_proxy_openai`，`KanoProxyOpenAIConfig(OpenAIConfig)` / `KanoProxyOpenAIClient(OpenAIClient)`，只覆寫 `_served_upstream()` 讀上游 header；base_url 預設 `https://kano-proxy.yuufeng.com/g/lincy/openai/v1`，validator 拒絕 `/chat/completions` 尾綴；`api_key_env` 預設 `KANO_PROXY_API_KEY` | `src/lincy/core/provider_schema.py` + `src/lincy/llm/providers/kano_proxy.py` | — | 同一 gateway 兩種 wire format 拆成兩個 config。目前只有 audio 子代理（`cfgs/llm/kano-proxy/audio.yaml`）使用 |
 | 實測 2026-10-12 | 從 lincy 主機送 Ogg/Opus（`format: ogg`）到 `init-agent`（純 antigravity Gemini 的 group model）：200、6.0 秒、逐字稿正確；`vision-agent`（首 target 為 OpenRouter gpt-5.6）回 404 `No endpoints found that support input audio`；`prompt_cache_retention: null` 與 `"24h"` 都被接受 | 實測 | 高 | 逐字稿預設簡體，audio prompt 明寫臺灣用字 |
-
----
-
-## Gemini
-
-### 1. 官方 API 事實
-
-| 項目 | 事實 | 來源類型 | 來源連結 | 可信度 | 模型/版本相關 |
-|------|------|---------|---------|--------|-------------|
-| Endpoint | `generateContent`（REST） | 官方文件 | [Gemini Thinking](https://ai.google.dev/gemini-api/docs/thinking) | 高 | 否 |
-| Auth | `x-goog-api-key` header 或 `key=` query parameter | 官方文件 | 同上 | 高 | 否 |
-| Tools | `functionDeclarations`：`{name, description, parameters: {type, properties, required}}`。response function call 用 `args`（非 JSON string）；result 用 `functionResponse: {name, response: {...}}` | 官方文件 | [Gemini Function Calling](https://ai.google.dev/gemini-api/docs/function-calling) | 高 | 否 |
-| Audio input | `inlineData: {mimeType, data}`，mime 支援 wav/mp3/aiff/aac/ogg/flac/mpeg/m4a/l16/opus/alaw/mulaw/webm；inline request 總量 20 MB；每秒音訊 32 tokens；單次 prompt 最長 9.5 小時 | 官方文件 | [Gemini Audio understanding](https://ai.google.dev/gemini-api/docs/audio) | 高 | 是 |
-| Vision | `inlineData` parts（base64） | 官方文件 | 同上 | 高 | 否 |
-| max_tokens | `generationConfig.maxOutputTokens` | 官方文件 | 同上 | 高 | 否 |
-| **thinkingLevel（Gemini 3）** | `thinkingConfig: {"thinkingLevel": "minimal"\|"low"\|"medium"\|"high"}` | 官方文件 | [Gemini Thinking](https://ai.google.dev/gemini-api/docs/thinking) | 高 | 是 |
-| thinkingLevel 支援矩陣 | 3.1 Pro: low/medium/high；3 Pro: low/high；3 Flash: minimal/low/medium/high | 官方文件 | 同上，ThinkingLevel 表格 | 高 | 是 |
-| Gemini 3 Pro 不能關 thinking | 原文："You cannot disable thinking for Gemini 3 Pro." | 官方文件 | 同上 | 高 | 是 |
-| Default thinkingLevel | `high`（所有 Gemini 3） | 官方文件 | 同上 | 高 | 是 |
-| **thinkingBudget（Gemini 2.5）** | `thinkingConfig: {"thinkingBudget": N}`，0=關閉，-1=動態 | 官方文件 | 同上 | 高 | 是 |
-| thinkingBudget 範圍 | 2.5 Pro: 128-32768；2.5 Flash: 0-24576；2.5 Flash Lite: 512-24576 | 官方文件 | 同上 | 高 | 是 |
-| thinkingBudget 在 Gemini 3 | 向後相容接受，官方警告 "may result in unexpected performance" | 官方文件 | 同上 | 高 | 是 |
-
-### 2. 本專案 adapter 規則
-
-| 項目 | 規則 | 程式碼位置 | 備註 |
-|------|------|-----------|------|
-| effort → thinkingLevel | `_EFFORT_TO_LEVEL`：`low->LOW`, `medium->MEDIUM`, `high->HIGH` | `src/lincy/llm/providers/gemini.py` | 官方 API 值是小寫，SDK 用大寫 |
-| 不支援 `minimal` | config 載入時拒絕 | `GeminiConfig.validate_reasoning()` | mapping 只有 low/medium/high |
-| `reasoning.max_tokens` | 映射到 `thinkingBudget` | `src/lincy/llm/providers/gemini.py` | |
-| `enabled=true` 無 budget | 補 `thinkingBudget: 1024` | `src/lincy/llm/providers/gemini.py` | 只設 effort 時 `enabled` 也會被正規化成 true，因此同時送出 `thinkingLevel` 與 `thinkingBudget` |
-| `enabled=false` | 送 `thinkingBudget: 0`；model 含 `gemini-3-pro` 時載入即拒絕 | `GeminiConfig.validate_reasoning()` + `gemini.py` | |
-| capabilities 驗證 | `reasoning` 需搭配 `capabilities.reasoning`；`supported_efforts` 是 hard gate | `GeminiConfig.validate_reasoning()` | 與 OpenAI 不同 |
-| `provider_overrides` | `gemini_thinking_config` 整體覆蓋 `thinkingConfig` | `src/lincy/llm/providers/gemini.py` | escape hatch |
-
-### 3. 逆向/實測資訊
-
-無。
 
 ---
 
@@ -359,34 +247,28 @@ kano-proxy 是自架 gateway，有兩個 surface：`/anthropic`（Anthropic Mess
 
 ---
 
-## LiteLLM
-
-`provider: litellm`（`LiteLLMConfig` / `LiteLLMClient`）是 OpenAI-compatible proxy 的薄包裝：預設 base_url `http://localhost:4000/v1`，有 `api_key` 才送 Bearer，`reasoning_effort` 原樣 passthrough、不驗證。沒有官方事實與實測紀錄。
-
----
-
 ## 差異總結表
 
-| 項目 | OpenAI | Anthropic | Gemini | OpenRouter | Ollama |
-|------|--------|-----------|--------|------------|--------|
-| Endpoint | Chat Completions | `/v1/messages` | `generateContent` | OpenAI compat | native `/api/chat` |
-| Reasoning 參數 | `reasoning_effort`（頂層） | `thinking.type` + `output_config.effort` | `thinkingConfig` | `reasoning: {"effort":...}` | `think`（native） |
-| Effort 值 | low/medium/high/xhigh/max（adapter passthrough；官方另列 none） | low/medium/high/xhigh/max（依模型） | low/medium/high（adapter）；官方另有 minimal | none/minimal/low/medium/high/xhigh | low/medium/high/xhigh/max（adapter passthrough） |
-| Token budget | 無 | `thinking.budget_tokens` | `thinkingBudget` | `reasoning.max_tokens` | 無 |
-| Vision | `image_url` | `image` block（base64/url） | `inlineData`（base64） | `image_url` | 依模型 |
-| Audio input | `input_audio`（`capabilities.audio`） | **無**（adapter raise） | `inlineData`（`capabilities.audio`） | `input_audio`（`audio: true`） | **無**（adapter raise） |
-| Tools | OpenAI function | Anthropic `input_schema` | Gemini `functionDeclarations` | OpenAI function | native `tools` |
-| Auth | Bearer token | Bearer/x-api-key + version | API key (header/query) | Bearer token | 本機 daemon 無 |
-| max_tokens | 可選（GPT-5+ 用 `max_completion_tokens`） | **必填** | 可選（maxOutputTokens） | 可選 | `options.num_predict` |
-| Prompt cache | 自動 prefix（`prompt_cache_retention: "24h"`） | Anthropic breakpoint | 無 | `cache_control` breakpoint | 無 |
+| 項目 | OpenAI | Anthropic | OpenRouter | Ollama |
+|------|--------|-----------|------------|--------|
+| Endpoint | Chat Completions | `/v1/messages` | OpenAI compat | native `/api/chat` |
+| Reasoning 參數 | `reasoning_effort`（頂層） | `thinking.type` + `output_config.effort` | `reasoning: {"effort":...}` | `think`（native） |
+| Effort 值 | low/medium/high/xhigh/max（adapter passthrough；官方另列 none） | low/medium/high/xhigh/max（依模型） | none/minimal/low/medium/high/xhigh | low/medium/high/xhigh/max（adapter passthrough） |
+| Token budget | 無 | `thinking.budget_tokens` | `reasoning.max_tokens` | 無 |
+| Vision | `image_url` | `image` block（base64/url） | `image_url` | 依模型 |
+| Audio input | `input_audio`（`capabilities.audio`） | **無**（adapter raise） | `input_audio`（`audio: true`） | **無**（adapter raise） |
+| Tools | OpenAI function | Anthropic `input_schema` | OpenAI function | native `tools` |
+| Auth | Bearer token | Bearer/x-api-key + version | Bearer token | 本機 daemon 無 |
+| max_tokens | 可選（GPT-5+ 用 `max_completion_tokens`） | **必填** | 可選 | `options.num_predict` |
+| Prompt cache | 自動 prefix（`prompt_cache_retention: "24h"`） | Anthropic breakpoint | `cache_control` breakpoint | 無 |
 
-Heyroute 與 Kano Proxy（`kano_proxy`）沿用 Anthropic 欄，差異只有 gateway URL 與 API key env。`kano_proxy_openai` 沿用 OpenAI 欄。DeepSeek 是 OpenAI-compatible，差異見其章節。
+Kano Proxy（`kano_proxy`）沿用 Anthropic 欄，`kano_proxy_openai` 沿用 OpenAI 欄，差異只有 gateway URL、API key env 與 served upstream header。
 
 ---
 
 ## Prompt cache breakpoint 注入
 
-適用 breakpoint provider（`BREAKPOINT_CACHE_PROVIDERS`：`anthropic`、`heyroute`、`kano_proxy`、`openrouter`）。
+適用 breakpoint provider（`BREAKPOINT_CACHE_PROVIDERS`：`anthropic`、`kano_proxy`、`openrouter`）。
 
 - `ContextBuilder` 放 BP1（system prompt）與 BP2（system-tier boot files），conversation tier 的兩個 breakpoint 放在上一個 user turn（`src/lincy/context/builder.py`）與本輪最新 user turn（`src/lincy/agent/responder.py`），細節見 [token-only-context-policy.md](token-only-context-policy.md)
 - 所有 per-turn dynamic note（`current_local_time`、`[Timing Notice]`、`[Agent Notes]`、message-time common ground）只能附加在產生它的那一輪 user message，之後原樣保留，不得新增 system-tier message（見 `CLAUDE.md`「Prompt Cache 準則」）
@@ -400,8 +282,6 @@ Heyroute 與 Kano Proxy（`kano_proxy`）沿用 Anthropic 欄，差異只有 gat
 
 | Provider | Adapter 回收 prompt/completion/total | Adapter 回收 cache read/write | 缺值策略 |
 |---|---|---|---|
-| OpenAI / OpenRouter / LiteLLM（OpenAI-compatible） | 是 | 是（若有 `prompt_tokens_details`） | `usage=None` 時標記 unavailable |
-| DeepSeek | 是 | read 來自 `prompt_cache_hit_tokens`，write 固定 0 | 同上 |
+| OpenAI / Kano Proxy OpenAI / OpenRouter（OpenAI-compatible） | 是 | 是（若有 `prompt_tokens_details`） | `usage=None` 時標記 unavailable |
 | Ollama（native `/api/chat`） | 是（`prompt_eval_count` / `eval_count`） | 否 | 欄位缺失時標記 unavailable |
-| Anthropic / Heyroute / Kano Proxy | 是（prompt = input + cache_read + cache_creation；completion = output） | 是（`cache_read_input_tokens` / `cache_creation_input_tokens`） | `usage` 缺失時標記 unavailable |
-| Gemini | 是（`promptTokenCount` / `candidatesTokenCount` / `totalTokenCount`） | 否 | `usageMetadata` 缺失時標記 unavailable |
+| Anthropic / Kano Proxy | 是（prompt = input + cache_read + cache_creation；completion = output） | 是（`cache_read_input_tokens` / `cache_creation_input_tokens`） | `usage` 缺失時標記 unavailable |

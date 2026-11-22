@@ -63,7 +63,7 @@ runtime policy（例如 cache retention 這類請求路由）不是靜態模型�
 - `llm_fallbacks` 屬於 agent 組裝層，不屬於 provider config。chain 由 `create_agent_client()` 包成 `FailoverLLMClient`（`src/lincy/llm/failover.py`），不塞進單一 provider client 或 factory
 - 有 fallback 時，非最後一個 candidate 的 `rate_limit_retries` 設為 0，429 立即切下一個，不耗盡重試預算
 - 切換條件只限 transient、429，以及錯誤訊息符合 rate limit / quota / capacity / overloaded / subscription / upgrade access 類 pattern 的 provider-api 錯誤。不拿來掩蓋 request-format 或 context 問題；一般 auth / payload 錯誤不切換
-- cooldown 以 provider + base_url + API key 為 key（同帳號不同模型共用），有 `Retry-After` 時取較大值
+- cooldown 以 provider + base_url + API key 為 key（`llm_failover_key()`，同帳號不同模型共用；API key 只以短 digest 表示，key 不含明文），有 `Retry-After` 時取較大值
 - 有簽名的 thinking 只在產生它的 candidate 上有效。送出前依 `Message.reasoning_origin` 剝掉其他 candidate（或 Kano Proxy 回報的其他 upstream）產生的 `reasoning_details`；簽名類 400 則剝掉全部 thinking 重送一次
 - `use_own_vision_ability: true` 時只要求 primary `llm` 具 vision，fallback 可混用。當前 prefer 的 candidate 有 vision 就走 own-vision，沒有就走 vision sub-agent。prompt 已含 image（或 audio）parts 時，failover 會跳過不支援的 candidate
 

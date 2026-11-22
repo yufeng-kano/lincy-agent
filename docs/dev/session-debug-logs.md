@@ -43,11 +43,11 @@ brain session 目錄（`<agent_os_dir>/session/brain/<session_id>/`）下的診�
 - `DebugLoggingLLMClient.chat()` 用 `observe_chat_response()` 包住呼叫，讀回後交給 `record_text_response(response=...)`。
 - 存 `response` 時清掉 `content`（與 `response_text` 重複）與 reasoning（`reasoning_content`、`reasoning_details`）：計價只需要 usage 與 `served_upstream`。
 - 沒回報的 provider 寫 `response = None`。
-- 這份 usage **不併入** turn 的 usage 摘要（`max_prompt_tokens`、cache read/write）：plain chat 幾乎都是子代理（例如 compactor），它的 prompt 不是 brain 本輪的 context。brain 回空時的 fallback `chat()`（`turn_runtime.py` 的 `_run_empty_response_fallback`）同樣不併入。
+- 這份 usage **不併入** turn 的 usage 摘要（`max_prompt_tokens`、cache read/write）：plain chat 幾乎都是子代理（例如 compactor），它的 prompt 不是 brain 本輪的 context。
 
 ## Dangling tool call 修補
 
-硬中斷（kill / crash）可能讓 `messages.jsonl` 留下沒有 tool result 的 assistant tool call。provider API（例如 Gemini）會拒收這種歷史。
+硬中斷（kill / crash）可能讓 `messages.jsonl` 留下沒有 tool result 的 assistant tool call。provider API 會拒收這種歷史。
 
 - resume 載入與每個 turn 開始時呼叫 `Conversation.remove_dangling_tool_calls()`。只保留緊接在同一個 assistant tool-call message 後、id 相符的連續 tool result。跨越 user / assistant message 的晚到 result 與反向孤兒都會移除。
 - 有修補就 `rewrite_messages` 回寫磁碟。修補後 render cache 比對不上會自動作廢，屬預期行為。
@@ -58,8 +58,7 @@ brain session 目錄（`<agent_os_dir>/session/brain/<session_id>/`）下的診�
 - overflow retry 重新加入的同一則用戶訊息不會在 transcript 出現兩次：`append_message` 以 (channel, sender, message) 比對最近 16 筆；`run_turn` 一開始就固定 inbound 時間戳，讓兩次嘗試的 message 一致。
 - context refresh 開新 session 時，保留的歷史用 `append_message(entry, transcript=False)` 重放，不會在新 session 的 transcript 重複出現。
 - compaction 摘要只進 `messages.jsonl`，不進 transcript。
-- 帶 `metadata.backfilled_from` 的條目是 `scripts/backfill_transcripts.py` 從 `requests.jsonl` 還原的（給還沒有 transcript 的舊 session 用）。
-- `maintenance.session_file_cleanup.debug_retention_days`（沒設時為 `min(7, retention_days)`）到期只刪 `requests.jsonl`。`responses.jsonl` 是 dashboard 用量圖的來源，與 `messages.jsonl`、`transcript.jsonl` 一起留到 `retention_days`（預設 30）。
+- `maintenance.session_file_cleanup.debug_retention_days`（沒設時為 `min(7, retention_days)`）到期只刪 `requests.jsonl`。`responses.jsonl` 是 dashboard 用量圖的來源，與 `messages.jsonl`、`transcript.jsonl` 一起留到 `retention_days`（schema 預設 30，`cfgs/agent.yaml` 設 90）。
 - recall 子代理只讀 `transcript.jsonl` / `messages.jsonl`，拒絕其他 session 檔（`tools/builtin/recall.py` 的 `_SESSION_FILES`，見 [memory-recall.md](memory-recall.md)）。
 
 ## 掛點
