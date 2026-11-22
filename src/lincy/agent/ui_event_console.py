@@ -9,7 +9,7 @@ from datetime import datetime
 from ..timezone_utils import now as tz_now
 from typing import Iterator, Protocol
 
-from ..ui.claude_code_stream_json import parse_claude_code_stream_json_line
+from ..ui.claude_code_stream_json import claude_code_stream_json_tool_name
 from ..ui.formatter import (
     format_gui_tool_call,
     format_tool_call,
@@ -179,9 +179,9 @@ class UiEventConsole:
     def print_shell_stream_line(self, line: str) -> None:
         if not self.show_tool_use:
             return
-        event = parse_claude_code_stream_json_line(line)
-        if event.kind == "tool_use":
-            self._ui.emit(ToolStreamEvent(line=f"[stream] {event.tool_name}"))
+        tool_name = claude_code_stream_json_tool_name(line)
+        if tool_name is not None:
+            self._ui.emit(ToolStreamEvent(line=f"[stream] {tool_name}"))
 
     def print_gui_step(
         self,
