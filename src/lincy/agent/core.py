@@ -1217,7 +1217,7 @@ class AgentCore:
         self.console.print_goodbye()
 
     def _reload_system_prompt(self) -> bool:
-        """Refresh the system prompt so date-sensitive text stays current."""
+        """Re-read the brain system prompt so kernel edits take effect."""
         try:
             raw_prompt = self.workspace.get_system_prompt("brain")
         except FileNotFoundError:
@@ -1320,7 +1320,7 @@ class AgentCore:
                 trigger="context_refresh",
             )
 
-            # 2. Re-resolve system prompt with current date
+            # 2. Re-read the system prompt from the kernel
             self._reload_system_prompt()
 
             # 3. Reload boot files from disk

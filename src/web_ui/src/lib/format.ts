@@ -63,7 +63,6 @@ type PricingSource = {
 
 function pricingSourceLabel(source: string | null | undefined): string {
   if (!source) return '-'
-  if (source === 'local_override') return 'Local override'
   if (source === 'litellm_cache') return 'LiteLLM cache'
   if (source === 'litellm') return 'LiteLLM'
   return source
