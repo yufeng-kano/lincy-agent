@@ -1047,10 +1047,10 @@ class AgentCore:
         """Process one user turn.
 
         Full lifecycle:
-        1. Add user message to conversation
+        1. Add user message (with its frozen per-turn overlay) to conversation
         2. Responder (LLM + tool loop)
-        3. Memory sync side-channel
-        4. Memory archive + backup hooks
+        3. Artifact-registry and pre-compaction state-file syncs
+        4. Soft-limit compaction
 
         Handles ContextLengthExceededError (emergency compact + single retry),
         KeyboardInterrupt (patch incomplete tool calls), and general exceptions
