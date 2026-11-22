@@ -38,11 +38,6 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/lincy"]
 
-[tool.uv.workspace]
-members = [
-    ".agent/uv-test",
-]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # pytest's defaults minus "build", so tests/agent/build/ (build_agent tests) is collected.
