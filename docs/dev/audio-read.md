@@ -9,8 +9,8 @@ brain 走 Anthropic Messages 格式（含 kano-proxy `/anthropic`），這個 wi
 | 元件 | 位置 | 說明 |
 |------|------|------|
 | `ContentPart(type="audio")` | `src/lincy/llm/schema.py` | 沿用 `data`（base64）與 `media_type` |
-| provider 映射 | `src/lincy/llm/providers/` | `openai_compat` 轉 `input_audio`（`format` 由 `_AUDIO_FORMAT_BY_MEDIA_TYPE` 對照表決定，未知 mime 直接 raise）；`gemini` 走 `inline_data`；`anthropic_messages`、`ollama_native`、`deepseek` 遇到 audio part 一律 raise，不 silent drop |
-| 能力旗標 | `src/lincy/core/provider_schema.py` | `LLMProviderConfig.get_audio()` 預設 False；OpenAI 類與 Gemini 用 `capabilities.audio`，OpenRouter 用 plain `audio: true`。Anthropic 類 config 沒有此欄位，寫了會在載入時被 strict schema 拒絕 |
+| provider 映射 | `src/lincy/llm/providers/` | `openai_compat` 轉 `input_audio`（`format` 由 `_AUDIO_FORMAT_BY_MEDIA_TYPE` 對照表決定，未知 mime 直接 raise）；`anthropic_messages`、`ollama_native` 遇到 audio part 一律 raise，不 silent drop |
+| 能力旗標 | `src/lincy/core/provider_schema.py` | `LLMProviderConfig.get_audio()` 預設 False；OpenAI 類（`openai`、`kano_proxy_openai`）用 `capabilities.audio`，OpenRouter 用 plain `audio: true`。Anthropic 類 config 沒有此欄位，寫了會在載入時被 strict schema 拒絕 |
 | failover 閘 | `src/lincy/llm/failover.py` | `FailoverCandidate.supports_audio`；prompt 含 audio part 時跳過不支援的 candidate，全部不支援則報錯 |
 | `MediaDescribeAgent` | `src/lincy/tools/builtin/media_agent.py` | vision 與 audio 共用：parts 進、文字出，依請求 digest 做磁碟快取（audio 在 `cache/audio`）。`VisionAgent` / `AudioAgent` 只固定 session label |
 | `read_audio_by_subagent` | `src/lincy/tools/builtin/audio.py` | `path` + `context` 必填；副檔名白名單與 `openai_compat` 的 format 表一致；檔案上限 14 MB（Gemini inline 20 MB 扣掉 base64 膨脹） |

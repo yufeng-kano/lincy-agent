@@ -1,6 +1,6 @@
 # 工作目錄結構
 
-工作目錄由 `cfgs/agent.yaml` 的 `app.agent_os_dir` 指定，不在 repo 內。`uv run lincy init` 從 `src/lincy/workspace/templates/` 建立初始結構（`WorkspaceInitializer.create_structure()`），之後的版本升級靠 kernel migration（`src/lincy/workspace/migrations/`）。
+工作目錄由 `cfgs/agent.yaml` 的 `app.agent_os_dir` 指定，不在 repo 內。`uv run lincy init` 從 `src/lincy/workspace/templates/` 建立初始結構（`WorkspaceInitializer.create_structure()`），之後的版本升級靠 kernel migration（`src/lincy/workspace/migrations/`）。migration 只從 `BASELINE_VERSION`（目前 `0.87.1`）往上升級；kernel 版本低於 baseline（沒有 `kernel/info.yaml` 視同 `0.0.0`）時啟動直接報錯，見 [../host-runtime.md](../host-runtime.md)。
 
 > 開發機上 `cfgs/agent.yaml` 的 `agent_os_dir` 指向正式工作區（iCloud 同步目錄）。跑 `init` / `check` / `start` 前先用 `cfgs/agent.override.yaml` 指到別處，見 [../local-config-override.md](../local-config-override.md)。
 
@@ -23,7 +23,6 @@
 │   │   └── identity/            # 自己的帳號與身份設定
 │   ├── people/                  # 人物記憶（見 people-memory.md）
 │   └── archive/
-│       ├── deprecated/          # 已退役的記憶類別（knowledge、thoughts、experiences、interests、pending-thoughts 等）
 │       ├── temp-memory/         # 現況檔每日快照 YYYY-MM-DD.md
 │       └── curation/            # curation 改寫前的原文快照（見 ../memory-curation.md）
 ├── personal-skills/             # 個人 skill package，不屬於 memory

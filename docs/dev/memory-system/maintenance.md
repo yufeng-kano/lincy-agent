@@ -10,7 +10,7 @@
 2. **清償現況檔狀態債**：`_settle_state_file_debt()`，有用戶回合沒寫 `temp-memory.md` 時跑一次 `[MEMORY SYNC - STATE REFRESH]` side-channel（見 [../memory-recall.md](../memory-recall.md)）
 3. **curation**：`maintenance.curate.enabled` 且有 worker 時，全掃超標檔案補進佇列，再交給 worker 依 `memory-maintenance` skill 濃縮或拆檔（見 [../memory-curation.md](../memory-curation.md)）
 4. **context refresh**：`_perform_context_refresh()` 壓縮對話（保留 `maintenance.context_refresh.preserve_turns` 輪）、重新解析 system prompt、重讀 boot files、開新 session
-5. **memory 備份**：`MemoryBackupManager.check_and_backup(force=True)`（`src/lincy/memory/backup.py`），把 `memory/` 打包成 `backups/memory/memory_YYYYMMDD_HHMMSS.zip`，超過 `retention_minutes` 的刪掉
+5. **memory 備份**：`maintenance.backup.enabled` 時呼叫 `MemoryBackupManager.backup()`（`src/lincy/memory/backup.py`），每次維護都打包一次，把 `memory/` 打包成 `backups/memory/memory_YYYYMMDD_HHMMSS.zip`，超過 `retention_minutes` 的刪掉
 6. **session 清理**：`cleanup_sessions()`（`src/lincy/session/cleanup.py`），超過 `session_file_cleanup.retention_days` 刪 `session/brain/` 的整個 session 目錄與 `session/gui/` 的檔案；`requests.jsonl` 提早在 `debug_retention_days`（預設 `min(7, retention_days)`）刪除（見 [../session-debug-logs.md](../session-debug-logs.md)）
 
 ## `memory_search`（BM25）

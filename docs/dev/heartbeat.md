@@ -5,6 +5,8 @@ Agent 有兩種自主喚醒：
 1. **系統心跳**：隨機間隔自動喚醒，檢查記憶決定是否行動
 2. **自主排程**：agent 透過 `schedule_action` tool 安排未來的喚醒（如提醒吃藥）
 
+一般重新啟動不會喚醒 agent。唯一的啟動喚醒是 kernel 升級後的一次 `[STARTUP after upgrade]`。
+
 ## 核心機制：`not_before` 時間鎖
 
 `InboundMessage.not_before: datetime | None`（`src/lincy/agent/schema.py`）：
@@ -33,32 +35,28 @@ promotion thread（每 60 秒）
 
 ```
 start() 掃描 pending 中 metadata.system 的訊息
-  ├─ enqueue_startup: false
-  │    ├─ 有 not_before 仍在未來、且 recur_spec 等於目前 interval 的 recurring heartbeat
-  │    │    → 保留所有 pending system messages，僅補 upgrade notice（若有）
-  │    └─ 否則
-  │         → 清除舊 system messages
-  │         → 補 upgrade notice（若有）
-  │         → seed 一個 delayed [HEARTBEAT]
-  └─ enqueue_startup: true
+  ├─ 有升級摘要 → enqueue 一則 one-shot [STARTUP after upgrade]
+  ├─ 有 not_before 仍在未來、且 recur_spec 等於目前 interval 的 recurring heartbeat
+  │    → 保留所有舊的 pending system messages
+  └─ 否則
        → 清除舊 system messages
-       → 塞立即 [STARTUP]（recurring，turn 完成後自動接下一個 [HEARTBEAT]）
+       → seed 一個 delayed [HEARTBEAT]
 ```
 
 保留未來心跳的原因：重啟不重置心跳計時，避免拉長兩次 brain request 的間隔、增加 prompt cache 冷啟動機率。
 
-Kernel upgrade 摘要由 `enqueue_upgrade_notice`（預設 `true`）控制：
+升級摘要：
 
-- `enqueue_startup: true`：摘要直接取代 `[STARTUP]` 內容，仍只有一個 startup turn
-- `enqueue_startup: false`：另外 enqueue 一則 one-shot notice（metadata `upgrade_notice: true`，非 recurring）
-- `false`：不送任何升級通知
+- 來源是 host validate 階段的 kernel migration 摘要（`MigrationResult.format_startup_message()`，第一行 `[STARTUP after upgrade]`，接版本與變更清單），經 `state/pending_upgrade_notice.txt` 傳到正式啟動的程序，見 [host-runtime.md](host-runtime.md)「升級流程」。
+- 訊息由 `make_upgrade_notice_message()` 建立：`priority=5`，metadata `{"system": True, "upgrade_notice": True}`，非 recurring。
+- 升級通知只靠 `SchedulerAdapter` 送出。`heartbeat.enabled: false` 時 adapter 不註冊，摘要不會送到 brain。
 
 ### 設定
 
-`HeartbeatConfig`（`src/lincy/core/schema.py`），預設 `enabled: false`、`interval: "2h-5h"`、`enqueue_startup: false`、`enqueue_upgrade_notice: true`、`quiet_hours: []`。
+`HeartbeatConfig`（`src/lincy/core/schema.py`），預設 `enabled: false`、`interval: "2h-5h"`、`quiet_hours: []`。
 
 - `interval`：`<n>[h|m]-<n>[h|m]`，在範圍內均勻隨機；上下界寫反會自動對調
-- `quiet_hours`：本地時間 `HH:MM-HH:MM` 清單。心跳、startup heartbeat 與 upgrade notice 若落在靜默時段，都延後到時段結束
+- `quiet_hours`：本地時間 `HH:MM-HH:MM` 清單。心跳與 upgrade notice 若落在靜默時段，都延後到時段結束
 
 目前 `cfgs/agent.yaml` 的實際值以該檔為準。
 
@@ -88,7 +86,7 @@ Kernel upgrade 摘要由 `enqueue_upgrade_notice`（預設 `true`）控制：
 - 只跑 memory sync side-channel，不跑 brain responder
 - `_turns_since_memory_sync == 0`（沒有未寫現況檔的用戶回合）時直接 ack，不呼叫 LLM
 - metadata `{"system": True, "pre_sleep_sync": True}`，非 recurring，不受 defer 影響；每次排程前先移除舊的那則
-- 啟動時和普通心跳一樣被清除（`system: True`）
+- 啟動時沒有保留未來心跳的話，和普通心跳一樣被清除（`system: True`）
 
 ### Heartbeat Reliability Notice
 
@@ -141,7 +139,7 @@ Priority（數字小者先處理）：真人 direct channel inbound（Discord、
 
 規則本身在 brain prompt（`src/lincy/workspace/templates/kernel/agents/brain/prompts/system.md`），本文件不重複。要點：
 
-- `[system]` 頻道三種標籤：`[STARTUP]`（系統啟動）、`[HEARTBEAT]`（隨機間隔）、`[SCHEDULED]`（agent 自排，按 reason 行動）
+- `[system]` 頻道的標籤：`[STARTUP after upgrade]`（kernel 升級後一次）、`[HEARTBEAT]`（隨機間隔）、`[SCHEDULED]`（agent 自排，按 reason 行動）、`[TASK DUE]`（`agent_task` 到期，見 [agent-task-system.md](agent-task-system.md)）
 - 收到 `[HEARTBEAT]` / `[SCHEDULED]` 先做跟進決策，不等同於送訊；`silent wait` 是合法結果
 - blocked state、topic cooldown、Hard Reminder vs Soft Follow-up 都是定性 prompt 規則，沒有工具層參數（例如沒有 jitter）
 
@@ -149,7 +147,7 @@ Priority（數字小者先處理）：真人 direct channel inbound（Discord、
 
 心跳與排程 turn 會快速佔滿 `preserve_turns`，推走使用者對話。`_process_inbound()` 的 `finally` 在 turn `completed` 後判斷是否把整個 turn 從 in-memory conversation 移除（`conversation.truncate_to`）。Session JSONL 保留完整記錄；已持久化的記憶、排程不受影響。
 
-- **靜默心跳**：`metadata.system` 為真且本輪沒有 `send_message`（`turn_context.sent_hashes` 為空）→ 清除。涵蓋 heartbeat、startup、upgrade notice
+- **靜默心跳**：`metadata.system` 為真且本輪沒有 `send_message`（`turn_context.sent_hashes` 為空）→ 清除。涵蓋 heartbeat 與 upgrade notice
 - **排程 / task due no-op**：`[SCHEDULED]`（有 `scheduled_reason`）或 `task_due` turn 沒有任何持久副作用 → 清除
 - **`evict_if_noop`**：帶此 metadata 的訊息（Discord adapter 使用）沒有 `send_message` 且無持久副作用 → 清除
 

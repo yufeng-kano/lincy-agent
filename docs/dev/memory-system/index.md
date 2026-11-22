@@ -7,7 +7,7 @@ Agent 工作目錄（`app.agent_os_dir`）的資料分層、brain system prompt�
 | 文件 | 說明 |
 |------|------|
 | [architecture.md](architecture.md) | 工作目錄結構、各層職責、啟動載入（boot files / pinned context）、`index.md` 兩種語義 |
-| [system-prompt.md](system-prompt.md) | Brain system prompt 的位置、結構、placeholder 與 fragment、修改流程 |
+| [system-prompt.md](system-prompt.md) | Brain system prompt 的位置、組裝（`{agent_os_dir}`）、章節結構、修改流程 |
 | [people-memory.md](people-memory.md) | `memory/people/`：使用者與第三方人物的資料夾、registry 與 nav index |
 | [maintenance.md](maintenance.md) | 每日維護順序、`memory_search` BM25 檢索 |
 

@@ -5,8 +5,8 @@ brain 正在跑 tool loop 時，同一個對話又來了新訊息，系統不等
 ## 流程
 
 1. 新訊息經 adapter 進入 queue（Discord 要先過 debounce，cli 與 Gmail 直接進）。
-2. responder（`agent/responder.py`）把一輪的 tool call 分兩組：concurrency-safe 的工具先平行執行，不檢查 preempt；其餘依序執行，**每個**執行前呼叫 `check_preempt`，查 queue 裡有沒有同一對話的 ready inbound。
-3. 命中時，這個與後面所有依序執行的 tool call 都填入 `Error: preempted — new message arrived; action cancelled.` 的 tool result。該輪 assistant 的草稿文字清掉，已完成的 tool result 保留。
+2. responder（`agent/responder.py`）依序執行一輪的所有 tool call，**每個**執行前呼叫 `check_preempt`，查 queue 裡有沒有同一對話的 ready inbound。
+3. 命中時，這個與後面所有 tool call 都填入 `Error: preempted — new message arrived; action cancelled.` 的 tool result。該輪 assistant 的草稿文字清掉，已完成的 tool result 保留。
 4. `on_preempt`（`AgentCore._make_preempt_taker`）用 `take_ready_pending_inbound` 把同一對話的訊息從 queue 拿出來，逐則 `print_inbound`、加成 user message（帶 channel / sender / timestamp / timing metadata）、ack receipt。
 5. responder 重建 messages 再呼叫模型，迴圈繼續。拿不到訊息（例如中途被 `schedule_action` 移除）就結束本輪，下一輪再處理。
 
@@ -26,7 +26,7 @@ brain prompt（`workspace/templates/kernel/agents/brain/prompts/system.md` 的�
 | cli、worker | 無 scope，比對整個 channel |
 | system | 永不觸發 |
 
-- `scope_id` 只在 `context.common_ground.enabled` 時寫入（`enqueue` 需要 shared_state store）。關掉時所有 channel 都退回比對整個 channel。
+- scope resolver 算不出 scope 的訊息（例如 cli、worker）不寫 `scope_id`，退回比對整個 channel。
 - `PersistentPriorityQueue.has_ready_pending_inbound` 與 `take_ready_pending_inbound` 只看 in-memory ready queue：delayed 訊息、其他 channel、system 訊息不算。
 - 跨 channel 不觸發：處理 cli 訊息時進來的 worker 結果或 Discord 訊息，等下一輪。
 

@@ -47,8 +47,8 @@ channels  console、gmail、discord、scheduler（src/lincy/agent/adapters/）
 |---|---|
 | `lincy start [--new \| --resume ID]` | 前景跑四個階段。預設接續最近一個 session |
 | `lincy check` | 跑 validate（不探測 port、不載入 session）+ build 後退出。upgrade 用子程序跑它當 gate |
-| `lincy init` | 初始化 workspace |
-| `lincy status` | `GET /api/agent/health`，印出 state、pid、session、git sha、upgrade、web |
+| `lincy init` | 初始化 workspace；已初始化時詢問是否套用待升級的 migration |
+| `lincy status` | `GET /api/agent/health`，印出 state、pid、session、啟動時間、git sha、upgrade、web；升級失敗時另印 error |
 | `lincy stop` | `POST /api/agent/shutdown`，graceful，exit 0 |
 | `lincy upgrade` | `POST /api/agent/upgrade` 後輪詢 health 直到結束 |
 | `lincy service install` | 寫 LaunchAgent plist 並 `launchctl bootstrap` |
@@ -58,7 +58,7 @@ channels  console、gmail、discord、scheduler（src/lincy/agent/adapters/）
 
 - 使用者只從 `CHAT_AGENT_USER` 來（`.env` 優先，其次環境變數），缺就是 `ConfigInvalid`，exit 1。
 - `--resume` 必須帶 session id。
-- `status` / `stop` / `upgrade` 的連線位址讀 `cfgs/agent.yaml` 的 `app.server`（`0.0.0.0` 改連 `127.0.0.1`）。連不上時印 `Error: lincy is not running at ...`，exit 1。
+- `status` / `stop` / `upgrade` 的連線位址讀 `cfgs/agent.yaml` 的 `app.server`（`0.0.0.0` 改連 `127.0.0.1`，`::` 改連 `[::1]`）。連不上時印 `Error: lincy is not running at ...`，exit 1。
 - 只有 `start` / `check` 設定 logging；其他指令只印結果。沒有 subcommand 時 argparse 印 usage 並 exit 2。
 - 人類日常使用：`uv run lincy <cmd>`。launchd 與 execv 直接用 `.venv/bin/python -m lincy start`，不經過 `uv run`（`uv run` 每次會先 sync）。
 
@@ -77,16 +77,16 @@ check 跳過 port 探測，並固定 `new_session=True`。原因：upgrade 在�
 
 ### validate
 
-輸出 `ValidatedEnv`（config、agent_os_dir、user_id、display_name、timezone、resume_id、upgrade_message）。
+輸出 `ValidatedEnv`（config、agent_os_dir、user_id、display_name、resume_id、upgrade_message）。
 
 1. `load_config()`：agent.yaml + agent.override.yaml 合併、pydantic 嚴格驗證（`extra="forbid"`，未知欄位直接報錯）。`ValidationError`、`yaml.YAMLError`、`FileNotFoundError` 與 `load_config` 用來回報設定錯誤的 `SystemExit` 一律轉成 `ConfigInvalid`。
 2. `configure_runtime_timezone(config.app.timezone)`。
 3. 解析 `CHAT_AGENT_USER`，缺 → `ConfigInvalid`。
 4. workspace 未初始化 → `WorkspaceNotReady`（訊息帶 `Run: uv run lincy init`）。
-5. kernel migration：`needs_upgrade()` 時 `upgrade_kernel()`，有升級摘要就寫進暫存檔（見「升級流程」），再讀出 `upgrade_message`。放在 validate 是因為 build 可能依賴 migration 帶進來的 prompt 檔；migration 是版本化、冪等、有 backup 的。
-   - 開發機的 `cfgs/agent.yaml` 若 `agent_os_dir` 指向正式工作區（iCloud 同步目錄），`lincy check` 會把待套用的 migration 直接寫進正式資料（2026-11-08 曾因此誤套用）。開發機跑 check 前，先用 `cfgs/agent.override.yaml` 把 `agent_os_dir` 指到別處。
+5. kernel migration：`needs_upgrade()` 時 `upgrade_kernel()`，有升級摘要就寫進暫存檔（見「升級流程」），再讀出 `upgrade_message`。kernel 版本低於 migration baseline 時 raise `UnsupportedKernelVersion`，包成 `WorkspaceNotReady`，exit 1（見「Kernel migration」）。放在 validate 是因為 build 可能依賴 migration 帶進來的 prompt 檔；migration 是版本化、有 backup 的。
+   - 開發機的 `cfgs/agent.yaml` 若 `agent_os_dir` 指向正式工作區（iCloud 同步目錄），`lincy check` 會把待套用的 migration 直接寫進正式資料。開發機跑 check 前，先用 `cfgs/agent.override.yaml` 把 `agent_os_dir` 指到別處。
 6. `rebuild_personal_skills_index()`。
-7. 使用者 selector 解析（失敗 → `WorkspaceNotReady`），並 `ensure_user_memory_file`。
+7. 使用者 selector 解析（失敗 → `WorkspaceNotReady`），並 `ensure_user_memory_file()`（使用者記憶檔不存在時建立）。
 8. 環境檢查 `check_environment()`（`host/check.py`），任一失敗 → `EnvironmentCheckFailed`，依序：
    - `app.server` port 沒被佔用（`lincy check` 跳過）。
    - `REQUIRED_BINARIES`（`git`、`uv`、`bun`、`node`）在 `enriched_path()` 補齊後的 PATH 上。node 是 `vue-tsc` 的 shebang 需要；launchd 的 PATH 幾乎是空的。
@@ -95,7 +95,7 @@ check 跳過 port 探測，並固定 `new_session=True`。原因：upgrade 在�
    - `tools.apple_apps.enabled` 時檢查 EventKit、Photos、Notes、Mail 權限，訊息提示 `uv run permissions-warmup`。理由同 GUI：缺權限會讓每次呼叫在 runtime 失敗。
 9. session 選擇：`--new` → `None`；`--resume ID` → 該 id；預設 → `list_recent(user_id, limit=1)`，沒有就等同 `--new`。只讀。`--resume` 的 id 是否存在由 build 的 `session_mgr.load()` 判定。
 
-validate 只有這幾個寫入：kernel migration 與升級摘要暫存檔、`rebuild_personal_skills_index()`、GUI 權限紀錄 `state/gui_permissions.json`、Web UI 重 build。
+validate 只有這幾個寫入：kernel migration（含 `backups/` 備份）與升級摘要暫存檔、`rebuild_personal_skills_index()`、`ensure_user_memory_file()`、GUI 權限紀錄 `state/gui_permissions.json`、Web UI 重 build。
 
 **Web UI 新鮮度**：`dist/index.html` 存在，且 `dist/.lincy-source-fingerprint` 等於 `src/web_ui` 目前來源的指紋（所有檔案相對路徑 + 內容做 sha256，略過 `node_modules/`、`dist/`、`.DS_Store`，含未 commit 的修改）。不符就跑 `bun install --frozen-lockfile` → `bun run build`，成功後寫入指紋；失敗時訊息帶 stderr 尾段與手動指令。
 
@@ -175,7 +175,7 @@ agent loop 在主執行緒，signal 才能直接進 queue。HTTP server 在 daem
 - `cancel_turn()` 只呼叫 `TurnCancelController.request()`，不丟 sentinel。
 - `request_new_session` / `compact` / `clear` / `reload` / `shutdown` / `restart` 都是對 queue 丟 sentinel，由 agent thread 在 turn 邊界處理（`agent/queue.py`）。new session、compact、clear、reload 類 sentinel 用 priority 0（與使用者訊息同級）；`RestartSentinel` 與 `MaintenanceSentinel` 用 priority 999；`ShutdownSentinel` 用 -1。
 - `RestartSentinel` 被 pop 出來時，依 priority queue 的定義，當下沒有任何 ready 的 inbound，這就是 idle。`AgentCore.run()` 執行 `graceful_exit()` 後回傳 `RESTART`。pop 之後才進來的訊息已持久化在 `queue/pending`，新程序 `recover()` 會撿回來（`cli` channel 除外：queue 以 `discard_channels={"cli"}` 建立）。
-- `token_status()` 回傳 `AgentCore.get_token_status_text()`。`ctx_status` UI 事件由 `AgentCore._finalize_turn_token_status()` 在 brain turn 的 token 統計定案時發出，Web Agent 頁 header 的 chip 靠它更新。
+- `ctx_status` UI 事件由 `AgentCore._finalize_turn_token_status()` 在 brain turn 的 token 統計定案時發出，內容是 `AgentCore.get_token_status_text()`，Web Agent 頁 header 的 chip 靠它更新。
 
 ## HTTP API
 
@@ -185,7 +185,7 @@ agent loop 在主執行緒，signal 才能直接進 queue。HTTP server 在 daem
 
 | Method | Path | 說明 | 回應 |
 |---|---|---|---|
-| GET | `/health` | 永遠可用 | `{status, state, pid, session_id, started_at, git_sha, upgrade, web}` |
+| GET | `/health` | 永遠可用 | `{state, pid, session_id, started_at, git_sha, upgrade, web}` |
 | POST | `/shutdown` | graceful shutdown | 202 `{status: "shutting_down"}` |
 | POST | `/upgrade` | 啟動升級，見「升級流程」 | 202 `{status: "started", from_sha}`；進行中 409 |
 | GET | `/channels` | 可送出的 channel，`cli` 在前 | `{channels: [...]}` |
@@ -200,7 +200,7 @@ agent loop 在主執行緒，signal 才能直接進 queue。HTTP server 在 daem
 | POST | `/shell/sessions/{id}/input` | body 恰好一個 `{text}` 或 `{key}`，key 見 `SHELL_KEYS` | 200 `{result}` |
 | POST | `/shell/sessions/{id}/cancel` | | 200 `{result}` |
 
-- `health.upgrade`：`{state, from_sha, to_sha, error, started_at}`。`health.web`：`loading` / `ready` / `unavailable` / `disabled`。
+- `health.upgrade`：`{state, from_sha, error}`。`health.web`：`loading` / `ready` / `unavailable` / `disabled`。
 - `install_error_handlers()` 把 `AgentError` 與 `HostError`（例如 `UpgradeInProgress` → 409）翻成 `{error: message}` 加該類別的 `status_code`。endpoint 內沒有 try/except。body / query 驗證錯誤是 FastAPI 預設的 422 `{detail: [...]}`。
 - `request_*` 類 endpoint 回 202：動作排進 queue，等 turn 邊界執行。
 - Shell handoff：`shell_task` 背景 PTY 需要使用者接手時，handoff 文字指向 `POST /api/agent/shell/sessions/<id>/input`。Web UI 沒有 shell 接手介面，只有 API。
@@ -215,7 +215,7 @@ SPA fallback 只回傳 resolve 後仍在 `static_dir` 內的檔案，其餘一�
 
 `host/upgrade.py` 的 `UpgradeManager`。CLI 與 Web 都打 `POST /api/agent/upgrade`。
 
-狀態：`idle → fetching → pulling → syncing → building → checking → restart_pending`；失敗分支 `rolling_back → failed`；沒更新 `up_to_date`。
+狀態：`idle → fetching → pulling → syncing → building → checking → restart_pending`；失敗分支 `rolling_back → failed`；fetch 後沒有新 commit 則 `up_to_date`。
 
 每個子程序用同一份 env：目前的 `os.environ`，`PATH` 換成 `enriched_path()`（launchd 給的 PATH 幾乎是空的，uv / bun / node 在使用者目錄）。
 
@@ -238,15 +238,24 @@ SPA fallback 只回傳 resolve 後仍在 `static_dir` 內的檔案，其餘一�
 
 pull 到 execv 之間程序繼續接訊息。這段時間若執行到還沒 import 過的模組，會讀到新版程式碼。窗口以秒計，所以 host 層本身不得有 lazy import。
 
-kernel migration 在 check 的 validate 階段已經套用，rollback 不會還原它。舊程式碼配新 kernel 與使用者手動降版是同一種情況，接受。
+kernel migration 在 check 的 validate 階段就已套用，早於新版通過驗證；rollback 只還原 repo，不還原 kernel。舊程式碼配新 kernel 與使用者手動降版是同一種情況，接受，但有一個已知後果：
 
-升級摘要：migration 的摘要（`format_startup_message()`）由 check 子程序產生，但它的 agent 隨即丟掉；execv 後的正式 start 看到 kernel 已是新版，`needs_upgrade()` 為 false。所以 validate 把摘要寫到 `state/pending_upgrade_notice.txt`（`host/upgrade_notice.py`），每次 validate 都從這個檔讀 `upgrade_message`，`HostRuntime.run()` 在 `built.start()` 之後刪掉它。heartbeat 的升級通知靠這份摘要。
+- m0190（0.88.0）刪除 `agents/gui_worker/prompts/layout.md` 與 `system.md`。升級若在 m0190 套用後 rollback 到 0.88.0 之前的程式碼，舊版找不到這兩個檔，會靜默停用 `screenshot_by_subagent`，直到重新升級成功，或從 `backups/` 還原 kernel。
+
+升級摘要：migration 的摘要（`format_startup_message()`）由 check 子程序產生，但它的 agent 隨即丟掉；execv 後的正式 start 看到 kernel 已是新版，`needs_upgrade()` 為 false。所以 validate 把摘要寫到 `state/pending_upgrade_notice.txt`（`host/upgrade_notice.py`），每次 validate 都從這個檔讀 `upgrade_message`，`HostRuntime.run()` 在 `built.start()` 之後刪掉它。摘要以 `[STARTUP after upgrade]` 開頭，由 `SchedulerAdapter` 排進 queue，所以只有 `heartbeat.enabled` 時才會送到 brain（見 [heartbeat.md](heartbeat.md)）。
 
 `lincy upgrade` CLI：先 GET health 記下 `git_sha`，POST 後每秒 GET health。
 
 - `git_sha` 與起始值不同 → 完成（execv 後的新程序），exit 0。
 - `upgrade.state` 是 `up_to_date` → exit 0；`failed` → 印 error，exit 1。
 - poll 期間的連線錯誤（execv 重啟中）忽略、繼續等。上限 15 分鐘，逾時 exit 1。
+
+### Kernel migration
+
+- migration 放在 `src/lincy/workspace/migrations/`，`ALL_MIGRATIONS` 依序註冊。kernel 版本記在 `kernel/info.yaml`，沒有這個檔視為 `0.0.0`。
+- `BASELINE_VERSION`（目前 `0.87.1`）以前的 migration 已併掉。release 只升級版本不低於 baseline 的 workspace。
+- 低於 baseline 時 `Migrator.get_pending_migrations()` raise `UnsupportedKernelVersion`：validate 包成 `WorkspaceNotReady`，exit 1；`lincy init` 印出錯誤後結束。這類 workspace 要先用 baseline 之前的 release 升級，或重新 init。
+- `upgrade_kernel()` 套用前先把 `kernel/`、`memory/`、`personal-skills/` 複製到 `backups/v<舊版本>_<時間>/`。
 
 ## launchd
 

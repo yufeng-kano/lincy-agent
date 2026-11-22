@@ -16,7 +16,6 @@ runtime 的 token 管理只以 provider 回傳的 usage 為準，不用字元估
 - 隨本輪變動的資訊（`current_local_time`、`[Timing Notice]`、`[Agent Notes]`、message-time common ground）只能附加在**產生它的那一輪** user message，之後原樣留在歷史，不得刪除或改寫
 - 原因：
   - 改動前綴會降低 cache hit
-  - 部分 adapter（Gemini）只保留最後一個 system message，多個 system message 會互相覆蓋
   - 刪除或改寫舊輪區塊等於修改歷史：該位置之後的 cache 全部失效，也會觸發 Anthropic preserved thinking 的 prefix 檢查
 - 落地方式：`AgentCore._add_turn_user_entry()` 在每個 turn attempt 開始時呼叫 `build_turn_overlay_metadata()`（`src/lincy/agent/turn_overlay.py`），依序組好 `[Runtime Context]` / `[Timing Notice]` / `[Agent Notes]` / `[Recall]`（見 [memory-recall.md](memory-recall.md)）/ common ground，存進該輪 user entry 的 metadata `turn_overlay`，隨 entry 寫入 `messages.jsonl`
 - `ContextBuilder.build()` 每次都把 `turn_overlay` 接在該 entry 內容後面。同一輪 tool loop 重建、之後各輪、重啟恢復 session，送出的位元組都相同（`tests/agent/test_turn_overlay_injection.py` 驗證 Anthropic payload 跨輪一致）
@@ -50,9 +49,7 @@ runtime 的 token 管理只以 provider 回傳的 usage 為準，不用字元估
 
 ## usage 缺值
 
-provider 沒回 usage 時不估算，也不中止。狀態列顯示：
-
-`tok unavailable/<soft_limit> (no usage)`
+provider 沒回 usage 時不估算，也不中止。狀態列保留上一次有 usage 的數值；還沒有任何 usage 時顯示 `tok --/<soft_limit> (--.-%)`。
 
 ## 硬超限 fallback
 
@@ -66,4 +63,4 @@ provider 回 `ContextLengthExceededError` 時（`AgentCore._handle_context_overf
 
 ## 顯示口徑
 
-狀態列只顯示 brain usage，不加總 memory / vision / gui 子代理。主值是 brain prompt token；同一筆 usage 有 cache usage 時附帶 `cache read/write` breakdown。
+狀態列只顯示 brain usage，不加總 memory / vision / gui 子代理。主值是 brain prompt token 與 soft limit 百分比，後面接 cache read（`cache r<read>/<prompt>`）與有寫入時的 `w<write>`；brain provider 量不到 cache read 時改顯示 `cache unavailable`。超過 soft limit 時加 `soft-over`（`src/lincy/agent/token_telemetry.py`）。
