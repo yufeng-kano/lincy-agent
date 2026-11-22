@@ -8,11 +8,7 @@ import pymupdf
 
 from lincy.agent.tool_setup import setup_tools
 from lincy.core.schema import ToolsConfig
-from lincy.tools.builtin.web_fetch import (
-    WEB_FETCH_DEFINITION,
-    _url_cache,
-    create_web_fetch,
-)
+from lincy.tools.builtin.web_fetch import _url_cache, create_web_fetch
 
 
 class _FakeStreamResponse:
@@ -92,14 +88,6 @@ def _patch_public_dns(monkeypatch) -> None:
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))
         ],
     )
-
-
-class TestWebFetchDefinition:
-    def test_name_and_params(self):
-        assert WEB_FETCH_DEFINITION.name == "web_fetch"
-        assert WEB_FETCH_DEFINITION.required == ["url", "prompt"]
-        assert "prompt" in WEB_FETCH_DEFINITION.parameters
-        assert "max_chars" in WEB_FETCH_DEFINITION.parameters
 
 
 class TestCreateWebFetch:

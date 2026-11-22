@@ -192,36 +192,23 @@ def create_send_message(
 
     def _record_shared_state(
         *,
+        scope_id: str | None,
         channel: str,
-        to: str | None,
-        metadata: dict[str, Any],
         recipient_display: str | None,
         body: str,
     ) -> None:
-        if shared_state_store is None or scope_resolver is None:
+        if shared_state_store is None or not scope_id:
             return
         try:
-            scope_id = scope_resolver.outbound(
+            shared_state_store.record_shared_outbound(
+                scope_id=scope_id,
                 channel=channel,
-                to=to,
-                metadata=metadata,
-                inbound_channel=turn_context.channel,
-                inbound_sender=turn_context.sender,
-                inbound_metadata=turn_context.metadata,
+                recipient=recipient_display,
+                body=body,
             )
-            if scope_id:
-                shared_state_store.record_shared_outbound(
-                    scope_id=scope_id,
-                    channel=channel,
-                    recipient=recipient_display,
-                    body=body,
-                )
-                shared_state_store.save()
+            shared_state_store.save()
         except Exception:
             logger.warning("send_message: shared_state update failed", exc_info=True)
-
-    def _dedup_hash(key: str) -> str:
-        return hashlib.sha256(key.encode()).hexdigest()
 
     def send_message(
         channel: str,
@@ -288,7 +275,7 @@ def create_send_message(
             subject=subject,
             reply_to_message=reply_to_message,
         )
-        dedup_hash = _dedup_hash(dedup_key)
+        dedup_hash = hashlib.sha256(dedup_key.encode()).hexdigest()
         if dedup_hash in turn_context.sent_hashes:
             return (
                 "Already sent. Do not call send_message again "
@@ -322,9 +309,8 @@ def create_send_message(
 
         turn_context.sent_hashes.add(dedup_hash)
         _record_shared_state(
+            scope_id=outbound_scope_id,
             channel=channel,
-            to=to,
-            metadata=metadata,
             recipient_display=recipient_display,
             body=body,
         )

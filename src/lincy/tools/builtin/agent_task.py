@@ -133,7 +133,7 @@ def create_agent_task(
         if action == "complete":
             return _handle_complete(task_id)
         if action == "list":
-            return _handle_list()
+            return task_store.format_task_list(task_store.list_all())
         if action == "update":
             return _handle_update(
                 task_id,
@@ -256,10 +256,6 @@ def create_agent_task(
             )
         return f"OK: completed [{task.id}] (one-time, done)"
 
-    def _handle_list() -> str:
-        tasks = task_store.list_all()
-        return task_store.format_task_list(tasks)
-
     def _handle_update(
         task_id: str | None,
         title: str | None,
@@ -297,26 +293,21 @@ def create_agent_task(
         if source_label is not None:
             kwargs["source_label"] = source_label
 
-        # Parse due
         due_dt: datetime | None = None
-        due_changed = False
         if due_str is not None:
             result = _parse_due(due_str)
             if isinstance(result, str):
                 return result
             due_dt = result
             kwargs["due"] = due_dt
-            due_changed = True
 
         task = task_store.update(task_id, **kwargs)
         if task is None:
             return f"Error: task not found: {task_id}"
 
-        # Re-schedule wake-up if due changed
-        if due_changed:
+        if due_dt is not None:
             _remove_wakeup(task_id)
-            if due_dt is not None:
-                _enqueue_wakeup(task.id, task.title, due_dt, task.recurrence)
+            _enqueue_wakeup(task.id, task.title, due_dt, task.recurrence)
 
         source = format_source_result(task.source_app, task.source_label, task.source_id)
         if source:

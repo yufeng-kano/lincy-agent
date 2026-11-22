@@ -76,7 +76,7 @@ def _format_results(query: str, results: list[dict]) -> str:
     for i, item in enumerate(results, start=1):
         title = item.get("title") or "(untitled)"
         url = item.get("url") or "?"
-        content = item.get("content") or item.get("raw_content") or ""
+        content = item.get("content") or ""
         excerpt = _normalize_excerpt(str(content))
         lines.append(f"[{i}] {title}")
         lines.append(f"    {url}")
@@ -92,7 +92,6 @@ def create_web_search(
     timeout: float = 10.0,
     default_max_results: int = 5,
     max_results_limit: int = 5,
-    include_raw_content: bool = False,
 ):
     """Create a Tavily-backed web_search tool."""
 
@@ -130,7 +129,8 @@ def create_web_search(
             "query": q,
             "topic": "general",
             "max_results": effective_max_results,
-            "include_raw_content": include_raw_content,
+            # Raw page text can explode the prompt; snippets are enough.
+            "include_raw_content": False,
         }
         if domains:
             payload["include_domains"] = domains

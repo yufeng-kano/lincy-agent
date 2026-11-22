@@ -83,14 +83,6 @@ def _truncate_text(text: str, *, max_chars: int) -> tuple[str, bool]:
     return normalized[:max_chars].rstrip() + "\n\n[Content truncated due to length...]", True
 
 
-def _extract_charset(content_type: str) -> str | None:
-    """Extract a charset token from Content-Type when present."""
-    match = re.search(r"charset=([A-Za-z0-9._-]+)", content_type, flags=re.IGNORECASE)
-    if not match:
-        return None
-    return match.group(1)
-
-
 def _is_forbidden_ip(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """Reject local-only destinations for safety."""
     return (
@@ -186,9 +178,9 @@ def _looks_like_text(body: bytes) -> bool:
 def _decode_body(body: bytes, content_type: str) -> str:
     """Decode text payloads with a small charset fallback chain."""
     encodings = []
-    charset = _extract_charset(content_type)
+    charset = re.search(r"charset=([A-Za-z0-9._-]+)", content_type, flags=re.IGNORECASE)
     if charset:
-        encodings.append(charset)
+        encodings.append(charset.group(1))
     encodings.extend(["utf-8", "utf-16", "latin-1"])
 
     for encoding in encodings:
@@ -210,21 +202,13 @@ def _save_fetched_image(body: bytes, content_type: str) -> str:
     return str(path)
 
 
-def _render_payload(body: bytes, content_type: str) -> str | None:
-    """Render supported payloads into text output.
-
-    Returns ``None`` for content kinds that require special handling
-    outside this function (e.g. images saved to disk).
-    """
-    content_kind = _classify_content_type(content_type, body)
+def _render_payload(body: bytes, content_type: str, content_kind: str) -> str:
+    """Render a non-image payload into text output."""
 
     if content_kind == "pdf":
         from .pdf_utils import extract_pdf_text
 
         return extract_pdf_text(body)
-
-    if content_kind == "image":
-        return None  # handled by caller
 
     decoded = _decode_body(body, content_type)
 
@@ -293,12 +277,9 @@ def _process_response(
 
     # Text-like content (HTML, markdown, PDF, JSON, plain text).
     try:
-        rendered = _render_payload(body, content_type)
+        rendered = _render_payload(body, content_type, content_kind)
     except ValueError as exc:
         return f"Error: {exc}"
-
-    if rendered is None:
-        return f"Error: Unsupported content type '{content_type or 'unknown'}'."
 
     bounded, truncated = _truncate_text(rendered, max_chars=max_chars)
     return _format_fetch_result(
@@ -312,11 +293,6 @@ def _process_response(
 
 
 _MAX_SUMMARIZE_CHARS = 200_000  # truncate before sending to summarizer
-
-
-def _should_skip_summarize(raw: str) -> bool:
-    """Skip LLM summarization for error responses and image save results."""
-    return raw.startswith("Error") or "Image saved to:" in raw
 
 
 @llm_session("web_fetch_summarizer")
@@ -354,7 +330,6 @@ def create_web_fetch(
     max_response_chars: int = _DEFAULT_MAX_CHARS,
     max_response_bytes: int = _DEFAULT_MAX_BYTES,
     user_agent: str = _DEFAULT_USER_AGENT,
-    allow_private_hosts: bool = False,
     summarizer: Any = None,
 ):
     """Create an httpx-based web_fetch tool.
@@ -363,6 +338,50 @@ def create_web_fetch(
     processed by the secondary model using the caller's prompt, returning
     a concise extraction instead of raw page text.
     """
+
+    def fetch(target: str) -> _CachedResponse | str:
+        """GET *target* within the size limit; an error string on failure."""
+        headers = {
+            "User-Agent": user_agent,
+            "Accept": "text/markdown, text/html, application/json, text/plain;q=0.9, */*;q=0.1",
+        }
+
+        try:
+            with httpx.Client(
+                timeout=timeout,
+                follow_redirects=True,
+                headers=headers,
+            ) as client:
+                with client.stream("GET", target) as response:
+                    response.raise_for_status()
+                    content_length = response.headers.get("content-length")
+                    if content_length and content_length.isdigit():
+                        if int(content_length) > max_response_bytes:
+                            return (
+                                "Error: Response too large "
+                                f"({content_length} bytes > limit {max_response_bytes})."
+                            )
+
+                    body = bytearray()
+                    for chunk in response.iter_bytes():
+                        body.extend(chunk)
+                        if len(body) > max_response_bytes:
+                            return (
+                                f"Error: Response exceeded {max_response_bytes} bytes."
+                            )
+                    return _CachedResponse(
+                        body=bytes(body),
+                        final_url=str(response.url),
+                        status_code=response.status_code,
+                        content_type=response.headers.get("content-type", ""),
+                    )
+        except httpx.TimeoutException:
+            return "Error: Fetch timed out."
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            return f"Error: Fetch failed ({status})."
+        except httpx.HTTPError as exc:
+            return f"Error: Fetch failed ({exc})."
 
     def web_fetch(
         url: str = "",
@@ -394,87 +413,34 @@ def create_web_fetch(
         else:
             effective_max_chars = min(max_chars, max_response_chars)
 
-        if not allow_private_hosts:
-            host_error = _validate_public_host(parsed.hostname)
-            if host_error:
-                return f"Error: {host_error}"
+        host_error = _validate_public_host(parsed.hostname)
+        if host_error:
+            return f"Error: {host_error}"
 
-        # Check cache first.
         cached = _url_cache.get(target)
-        if cached is not None:
-            raw = _process_response(
-                cached.body,
-                cached.content_type,
-                requested_url=url.strip(),
-                final_url=cached.final_url,
-                status_code=cached.status_code,
-                max_chars=effective_max_chars,
-            )
-            if summarizer is not None and prompt and not _should_skip_summarize(raw):
-                result = _summarize_with_llm(raw, prompt, summarizer)
-                return _truncate_text(result, max_chars=effective_max_chars)[0]
-            return raw
-
-        headers = {
-            "User-Agent": user_agent,
-            "Accept": "text/markdown, text/html, application/json, text/plain;q=0.9, */*;q=0.1",
-        }
-
-        try:
-            with httpx.Client(
-                timeout=timeout,
-                follow_redirects=True,
-                headers=headers,
-            ) as client:
-                with client.stream("GET", target) as response:
-                    response.raise_for_status()
-                    status_code = response.status_code
-                    content_type = response.headers.get("content-type", "")
-                    content_length = response.headers.get("content-length")
-                    if content_length and content_length.isdigit():
-                        if int(content_length) > max_response_bytes:
-                            return (
-                                "Error: Response too large "
-                                f"({content_length} bytes > limit {max_response_bytes})."
-                            )
-
-                    body = bytearray()
-                    for chunk in response.iter_bytes():
-                        body.extend(chunk)
-                        if len(body) > max_response_bytes:
-                            return (
-                                f"Error: Response exceeded {max_response_bytes} bytes."
-                            )
-                    final_url = str(response.url)
-        except httpx.TimeoutException:
-            return "Error: Fetch timed out."
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code if exc.response is not None else None
-            return f"Error: Fetch failed ({status})."
-        except httpx.HTTPError as exc:
-            return f"Error: Fetch failed ({exc})."
-
-        body_bytes = bytes(body)
-
-        # Cache the raw response for future calls.
-        _url_cache[target] = _CachedResponse(
-            body=body_bytes,
-            final_url=final_url,
-            status_code=status_code,
-            content_type=content_type,
-        )
+        if cached is None:
+            fetched = fetch(target)
+            if isinstance(fetched, str):
+                return fetched
+            cached = _url_cache[target] = fetched
 
         raw = _process_response(
-            body_bytes,
-            content_type,
+            cached.body,
+            cached.content_type,
             requested_url=url.strip(),
-            final_url=final_url,
-            status_code=status_code,
+            final_url=cached.final_url,
+            status_code=cached.status_code,
             max_chars=effective_max_chars,
         )
-        if summarizer is not None and prompt and not _should_skip_summarize(raw):
-            result = _summarize_with_llm(raw, prompt, summarizer)
-            return _truncate_text(result, max_chars=effective_max_chars)[0]
-        return raw
+        # Errors and saved-image notices go back as they are.
+        if (
+            summarizer is None
+            or not prompt
+            or raw.startswith("Error")
+            or "Image saved to:" in raw
+        ):
+            return raw
+        result = _summarize_with_llm(raw, prompt, summarizer)
+        return _truncate_text(result, max_chars=effective_max_chars)[0]
 
     return web_fetch
