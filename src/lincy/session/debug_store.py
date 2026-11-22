@@ -121,7 +121,7 @@ class SessionDebugStore:
         input_text: str,
         input_timestamp: datetime | None,
         turn_metadata: dict[str, Any] | None,
-    ) -> str:
+    ) -> None:
         """Start a new active turn and append a small timeline event."""
         self._turn_seq += 1
         turn_id = f"turn_{self._turn_seq:06d}"
@@ -146,7 +146,6 @@ class SessionDebugStore:
                 "input_chars": len(input_text),
             },
         )
-        return turn_id
 
     def record_llm_request(
         self,

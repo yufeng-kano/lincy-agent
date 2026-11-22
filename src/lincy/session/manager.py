@@ -183,11 +183,11 @@ class SessionManager:
         input_text: str,
         input_timestamp: datetime | None,
         turn_metadata: dict[str, Any] | None,
-    ) -> str | None:
+    ) -> None:
         """Start a debug turn record for the current session."""
         if self._debug_store is None:
-            return None
-        return self._debug_store.start_turn(
+            return
+        self._debug_store.start_turn(
             channel=channel,
             sender=sender,
             inbound_kind=inbound_kind,

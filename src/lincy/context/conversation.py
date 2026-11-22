@@ -1,13 +1,10 @@
 from collections.abc import Callable
 from datetime import datetime
-from typing import Literal
 from typing import Any
 
 from ..llm.schema import ContentPart, Message, ToolCall, make_tool_result_message
-from ..session.schema import SessionEntry
+from ..session.schema import Role, SessionEntry
 from ..timezone_utils import now as tz_now
-
-Role = Literal["user", "assistant", "system", "tool"]
 
 
 def split_turns(entries: list[Any]) -> list[list[Any]]:
