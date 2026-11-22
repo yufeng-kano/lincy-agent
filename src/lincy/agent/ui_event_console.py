@@ -68,7 +68,6 @@ class AgentUiPort(Protocol):
     def print_warning(self, message: str, *, indent: int = 0) -> None: ...
     def print_info(self, message: str) -> None: ...
     def print_debug(self, label: str, message: str) -> None: ...
-    def print_debug_block(self, label: str, content: str) -> None: ...
     def print_ctx_status(self, text: str) -> None: ...
     def print_goodbye(self) -> None: ...
 
@@ -279,11 +278,6 @@ class UiEventConsole:
     def print_debug(self, label: str, message: str) -> None:
         if self.debug:
             self._ui.emit(DebugEvent(label=label, message=message))
-
-    def print_debug_block(self, label: str, content: str) -> None:
-        if not self.debug:
-            return
-        self._ui.emit(DebugEvent(label=label, message=content))
 
     def print_goodbye(self) -> None:
         self._ui.emit(ResumeHistoryEvent(summary="Bye!"))

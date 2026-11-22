@@ -152,7 +152,7 @@ def _debug_print_responder_output(
     preview = content
     if len(preview) > _DEBUG_RESPONSE_PREVIEW_CHARS:
         preview = preview[:_DEBUG_RESPONSE_PREVIEW_CHARS] + "\n...[truncated]"
-    console.print_debug_block(f"{label} output", preview)
+    console.print_debug(f"{label} output", preview)
 
 
 def _emit_reasoning_block_if_needed(

@@ -32,7 +32,6 @@ def test_cache_usage_logs_even_when_console_debug_disabled(caplog) -> None:
         for record in caplog.records
     )
     console.print_debug.assert_not_called()
-    console.print_debug_block.assert_not_called()
 
 
 def test_strip_timestamp_prefix_weekday_single() -> None:
