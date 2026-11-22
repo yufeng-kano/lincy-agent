@@ -497,7 +497,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
     if config.context.common_ground.enabled:
         load_result = load_shared_state_cache(state_dir / "shared_state.json")
         shared_state_store = load_result.store
-        shared_state_store.persist_enabled = config.context.common_ground.persist_cache
         rebuild_shared_state = not load_result.loaded
 
     repaired_tool_calls = 0

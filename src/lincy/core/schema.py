@@ -195,7 +195,6 @@ class GovernanceRule(StrictConfigModel):
     skill: str
     tool: str
     when: dict[str, _GovernanceScalar] = Field(default_factory=dict)
-    enforcement: Literal["advisory", "require_context"] = "require_context"
 
 
 class SkillGovernanceConfig(StrictConfigModel):
@@ -450,7 +449,6 @@ class ContextConfig(StrictConfigModel):
         max_entries: int = Field(default=8, ge=1)
         max_chars: int = Field(default=1200, ge=100)
         max_entry_chars: int = Field(default=160, ge=20)
-        persist_cache: bool = True
 
     soft_max_prompt_tokens: int = Field(default=128_000, ge=1_024)
     preserve_turns: int = Field(default=10, ge=1)

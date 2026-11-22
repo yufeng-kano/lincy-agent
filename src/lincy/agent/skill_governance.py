@@ -151,8 +151,6 @@ class SkillGovernanceRegistry:
         for rule in self._rules:
             if rule.tool != tool_call.name:
                 continue
-            if rule.enforcement != "require_context":
-                continue
             if not _rule_matches_arguments(rule.when, tool_call.arguments):
                 continue
             skill = self._skills.get(rule.skill)

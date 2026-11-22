@@ -2,7 +2,7 @@
 app:
   agent_os_dir: "~/Library/Mobile Documents/com~apple~CloudDocs/Lincy"
   timezone: "UTC+8" # supports fixed offsets (UTC+8) or IANA names (Asia/Taipei)
-  turn_failure_requeue_limit: 2 # after in-turn LLM retries are exhausted, re-enqueue inbound once
+  turn_failure_requeue_limit: 2 # after in-turn LLM retries are exhausted, re-enqueue inbound up to this many times
   turn_failure_requeue_delay_seconds: 5
   requeue_non_retryable_turn_failures: true # also replay request-format/provider-api/context-length failures instead of acking them away
   openrouter_site_name: "Lincy"
@@ -43,7 +43,6 @@ context:
     max_entries: 8 # most recent shared messages to include (still filtered by rev<=anchor)
     max_chars: 800 # char budget for the injected common-ground block
     max_entry_chars: 100 # per-entry body truncation before block assembly
-    persist_cache: true # persist shared_state.json state under state/
 
 # Daily maintenance window
 maintenance:
@@ -242,7 +241,6 @@ tools:
         tool: send_message
         when:
           channel: discord
-        enforcement: require_context
   agent_note:
     max_value_chars: 80 # reject create/update writes above this; existing oversized values keep working (warning-only)
     max_notes: 100 # reject create when the store already holds this many notes

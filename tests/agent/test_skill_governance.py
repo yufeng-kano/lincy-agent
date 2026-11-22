@@ -24,7 +24,6 @@ _DISCORD_GOVERNANCE = SkillGovernanceConfig(
             skill="discord-messaging",
             tool="send_message",
             when={"channel": "discord"},
-            enforcement="require_context",
         ),
     ],
 )
