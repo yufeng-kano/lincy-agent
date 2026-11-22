@@ -82,9 +82,6 @@ def _make_core(tmp_path: Path) -> tuple[AgentCore, NoteStore, _FakeClient]:
             max_tool_iterations=5,
             memory_edit=SimpleNamespace(turn_retry_limit=1),
         ),
-        features=SimpleNamespace(
-            send_message_batch_guidance=SimpleNamespace(enabled=False),
-        ),
     )
     core.agent_os_dir = tmp_path
     core.turn_context = TurnContext()

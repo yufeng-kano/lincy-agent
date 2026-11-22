@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     from .compactor_agent import CompactorAgent
     from .scope import ScopeResolver
     from .shared_state import SharedStateStore
-    from ..brain_prompt_policy import BrainPromptPolicy
     from ..tools.builtin.recall import RecallAgent
     from ..worker.runner import WorkerRunner
 
@@ -223,7 +222,6 @@ class AgentCore:
         worker_runner: "WorkerRunner | None" = None,
         compactor_agent: "CompactorAgent | None" = None,
         recall_agent: "RecallAgent | None" = None,
-        brain_prompt_policy: "BrainPromptPolicy | None" = None,
         ui_debug: bool = False,
         ui_show_tool_use: bool = False,
         ui_timezone: str | None = None,
@@ -266,7 +264,6 @@ class AgentCore:
         self.scope_resolver = scope_resolver or DEFAULT_SCOPE_RESOLVER
         self.compactor_agent = compactor_agent
         self.recall_agent = recall_agent
-        self.brain_prompt_policy = brain_prompt_policy
         self.skill_registry = SkillGovernanceRegistry.load(
             agent_os_dir,
             governance_config=self.config.tools.skill_governance,
@@ -1295,9 +1292,6 @@ class AgentCore:
             "{agent_os_dir}",
             str(self.agent_os_dir),
         )
-        policy = getattr(self, "brain_prompt_policy", None)
-        if policy is not None:
-            raw_prompt = policy.resolve(raw_prompt)
         self.builder.update_system_prompt(raw_prompt)
         return True
 

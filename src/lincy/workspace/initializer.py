@@ -65,11 +65,6 @@ class WorkspaceInitializer:
             if personal_src.exists():
                 shutil.copytree(personal_src, self.manager.personal_skills_dir)
 
-        # New workspaces keep personal skills outside memory/.
-        legacy_skills_dir = self.manager.memory_dir / "agent" / "skills"
-        if legacy_skills_dir.exists():
-            shutil.rmtree(legacy_skills_dir)
-
         rebuild_personal_skills_index(self.manager.agent_os_dir)
 
         # Runtime-only directories that should exist even before first use.
@@ -82,15 +77,13 @@ class WorkspaceInitializer:
         (self.manager.agent_os_dir / "cache" / "audio").mkdir(parents=True, exist_ok=True)
         self._ensure_runtime_state_files(state_dir)
 
-        self._prune_managed_prompt_duplicates(kernel_templates_dir=templates_dir / "kernel")
+        self._prune_managed_prompt_duplicates()
 
     def needs_upgrade(self) -> bool:
         """Check if kernel upgrade is needed."""
-        if not self.manager.is_initialized():
-            return True
         return self.migrator.needs_migration()
 
-    def upgrade_kernel(self) -> "MigrationResult":
+    def upgrade_kernel(self) -> MigrationResult:
         """Run pending migrations.
 
         Backs up upgrade-managed dirs (kernel/memory/personal-skills)
@@ -121,9 +114,9 @@ class WorkspaceInitializer:
         # Return the path directly since we're in a source layout
         return Path(str(pkg_files)) / "templates"
 
-    def _prune_managed_prompt_duplicates(self, kernel_templates_dir: Path | None = None) -> None:
+    def _prune_managed_prompt_duplicates(self) -> None:
         """Delete Finder/iCloud duplicate prompt files after managed kernel writes."""
-        templates_kernel = kernel_templates_dir or self._get_templates_dir() / "kernel"
+        templates_kernel = self._get_templates_dir() / "kernel"
         agents_templates_dir = templates_kernel / "agents"
         if not agents_templates_dir.exists():
             return

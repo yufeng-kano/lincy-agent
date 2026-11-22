@@ -19,7 +19,6 @@ from typing import Literal
 
 from dotenv import dotenv_values
 
-from ..brain_prompt_policy import BrainPromptPolicy
 from ..context import ContextBuilder, Conversation
 from ..context.cache_breakpoints import (
     TOOL_RESULT_BREAKPOINT_PROVIDERS,
@@ -330,14 +329,9 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
     workspace = WorkspaceManager(agent_os_dir)
     console = UiEventConsole(ui_sink)
 
-    brain_prompt_policy = BrainPromptPolicy(
-        kernel_dir=workspace.kernel_dir,
-        config=config,
-    )
     try:
         system_prompt = workspace.get_system_prompt("brain")
         system_prompt = system_prompt.replace("{agent_os_dir}", str(agent_os_dir))
-        system_prompt = brain_prompt_policy.resolve(system_prompt)
     except FileNotFoundError as e:
         raise BuildError(f"Failed to load system prompt: {e}") from e
 
@@ -459,7 +453,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         memory_editor_parse_retry = workspace.get_agent_prompt(
             "memory_editor",
             "parse-retry",
-            current_user=user_id,
         )
     except FileNotFoundError:
         pass
@@ -669,17 +662,11 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
             gw_client = _build_subagent_client("gui_worker", gw_config)
             try:
                 gw_prompt = workspace.get_system_prompt("gui_worker")
-                gw_layout_prompt = workspace.get_agent_prompt("gui_worker", "layout")
-                gw_describe_prompt = ""
-                try:
-                    gw_describe_prompt = workspace.get_agent_prompt("gui_worker", "describe")
-                except FileNotFoundError:
-                    pass
+                gw_describe_prompt = workspace.get_agent_prompt("gui_worker", "describe")
                 gui_worker_instance = GUIWorker(
                     gw_client, gw_prompt,
                     screenshot_max_width=gm_config.screenshot_max_width,
                     screenshot_quality=gm_config.screenshot_quality,
-                    layout_prompt=gw_layout_prompt,
                     describe_prompt=gw_describe_prompt,
                 )
             except FileNotFoundError:
@@ -910,7 +897,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         worker_runner=worker_runner,
         compactor_agent=compactor_agent_instance,
         recall_agent=recall_agent_instance,
-        brain_prompt_policy=brain_prompt_policy,
         ui_debug=debug,
         ui_show_tool_use=config.ui.show_tool_use,
         ui_timezone=timezone,
@@ -950,7 +936,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
 
     # === send_message tool (registered after adapters are available) ===
     from ..tools.builtin.send_message import (
-        build_send_message_definition,
+        SEND_MESSAGE_DEFINITION,
         create_send_message,
     )
     from .turn_context import TurnContext
@@ -968,9 +954,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
             scope_resolver=DEFAULT_SCOPE_RESOLVER,
             pending_scope_check=pqueue.has_ready_pending_inbound_for_scope,
         ),
-        build_send_message_definition(
-            batch_guidance_enabled=config.features.send_message_batch_guidance.enabled,
-        ),
+        SEND_MESSAGE_DEFINITION,
     )
     agent.turn_context = turn_context
 

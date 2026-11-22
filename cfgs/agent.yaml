@@ -68,13 +68,6 @@ maintenance:
     retention_days: 90
     # debug_retention_days defaults to min(7, retention_days): requests.jsonl dumps only; responses.jsonl and transcript.jsonl stay
 
-# Feature flags
-features:
-  icloud_sync_awareness:
-    enabled: false
-  send_message_batch_guidance:
-    enabled: false
-
 # Channel adapters
 channels:
   gmail:
