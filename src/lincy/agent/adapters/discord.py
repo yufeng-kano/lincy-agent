@@ -1649,8 +1649,17 @@ class DiscordAdapter:
                     "Discord backfill: ch=%s, %d missed messages",
                     channel_id, len(messages),
                 )
+                # Older versions could leave the cursor behind messages that
+                # are already stored; never store the same message twice.
+                stored_ids = {
+                    str(e.get("message_id"))
+                    for e in self._history.read_events(channel_id)
+                    if e.get("event_type") == "message_create"
+                }
                 for msg in messages:
                     msg_id = str(getattr(msg, "id", ""))
+                    if msg_id in stored_ids:
+                        continue
                     # Skip if gateway already delivered this message
                     cur = self._history.get_cursor(channel_id)
                     cur_last = cur.get("last_seen_message_id")
