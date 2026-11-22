@@ -28,6 +28,7 @@ from .runtime import _datetime_to_app_iso, _unique_path
 
 MAIL_ROOT = Path.home() / "Library" / "Mail" / "V10"
 SCOPE_ORDER = ("inbox", "sent", "drafts", "junk", "trash", "outbox")
+MESSAGE_REF_RE = re.compile(r"mailmsg:(\d+)")
 # Outgoing scopes are dated by when the user sent them, the rest by arrival.
 _SENT_DATE_SCOPES = frozenset({"sent", "drafts", "outbox"})
 # Mail caches the IMAP SPECIAL-USE flags (RFC 6154) per mailbox in each
@@ -415,7 +416,7 @@ class MailStore:
 
     def message(self, connection: sqlite3.Connection, message_ref: str) -> dict[str, Any] | None:
         """Return the message behind a 'mailmsg:<ROWID>' ref with every scope it belongs to, or None."""
-        match = re.fullmatch(r"mailmsg:(\d+)", message_ref.strip())
+        match = MESSAGE_REF_RE.fullmatch(message_ref.strip())
         if match is None:
             return None
         rowid = int(match.group(1))
