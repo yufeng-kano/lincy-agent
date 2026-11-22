@@ -35,7 +35,9 @@ class M0190SyncPromptsWithCode(Migration):
         "(3) 內建 skill：skill-installer 改為外部 skill 要等下次重新啟動才生效；"
         "skill-creator 刪掉「空目錄會被自動清掉」的錯誤說法。"
         "(4) 刪除沒有用到的 prompt 檔（brain 的 fragments/、gui_worker 的 system.md 與 layout.md）。"
-        "工具與其他行為不變。"
+        "(5) `agent_task` 的 `description` 現在讀得回來：`list` 會列在 pending 任務下方，"
+        "`[TASK DUE]` 也會附上到期任務的 description；心跳附帶的任務清單仍不含 description。"
+        "其餘工具行為不變。"
     )
 
     def upgrade(self, kernel_dir: Path, templates_dir: Path) -> None:

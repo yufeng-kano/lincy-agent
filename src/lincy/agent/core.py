@@ -1462,8 +1462,15 @@ class AgentCore:
             # Read at delivery time so an edit made after the wake-up was
             # queued is the text the brain sees.
             due_task = task_store.get(msg.metadata.get("task_id"))
-            if due_task is not None and due_task.description:
-                content = f"{content}\n\nDescription:\n{due_task.description}"
+            # Indented like the list action so it cannot be read as part of
+            # the task block that follows.
+            if (
+                due_task is not None
+                and due_task.status == "pending"
+                and due_task.description
+            ):
+                body = "\n".join(f"  {line}" for line in due_task.description.splitlines())
+                content = f"{content}\n\nDescription:\n{body}"
         pending = task_store.list_pending()
         if not pending:
             return content

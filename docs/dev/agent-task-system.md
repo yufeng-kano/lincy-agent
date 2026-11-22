@@ -73,9 +73,9 @@ Recurrence: daily@06:00
 Process this task. When done, call agent_task(action="complete", task_id="t_0001").
 ```
 
-task 有 `description` 時，`AgentCore._inject_task_context` 在送達當下讀 `TaskStore`，把 `Description:` 區塊接在這則訊息後面。排入 queue 之後才改的 description 也會是最新內容。
+task 有 `description` 時，`AgentCore._inject_task_context` 在送達當下讀 `TaskStore`，把縮排的 `Description:` 區塊接在這則訊息後面（只限仍是 pending 的 task）。排入 queue 之後才改的 description 也會是最新內容。
 
-Heartbeat 與 `[TASK DUE]` 附帶的 pending 清單不含 description：這份清單每次心跳都會留在 context 裡。要看 description 用 `agent_task(action="list")`。
+Heartbeat 與 `[TASK DUE]` 附帶的 pending 清單不含 description：非 silent 的心跳會連同這份清單留在 context 裡。要看 description 用 `agent_task(action="list")`。
 
 一致性靠 `metadata.task_id` 辨識：`complete`、`update`（due 變更）、`remove` 都先移除舊 wake-up，需要時再塞新的。
 

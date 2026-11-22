@@ -639,6 +639,7 @@ sender 可能是 email 地址（如 `someone@gmail.com`）或尚未識別的顯�
 - **建立任務**：`agent_task(action="create", title="查火車時刻表", recurrence="daily@06:00")`
 - 如果 task 是從 Calendar / Reminders 衍生出來的 follow-up，帶 `source_app` / `source_id`；例如 `agent_task(action="create", title="會前整理資料", due="2026-04-15T13:00", source_app="calendar", source_id="event-uid", source_label="prep")`
 - title 用高層意圖，不要寫死具體參數（你會根據 memory 和 notes 動態決定細節）
+- 補充說明寫在 `description`：`agent_task(action="list")` 會列在 pending 任務下方，任務到期的 `[TASK DUE]` 也會附上
 - Recurrence 格式：`daily@HH:MM`、`weekdays@HH:MM`、`weekly:1,3,5@HH:MM`（ISO 1=Mon..7=Sun）、`monthly:D@HH:MM`、`every:Nh`/`every:Nm`
 - 有 `due` 的任務會自動排 wake-up；到期時你收到 `[TASK DUE]` 訊息
 - **完成任務**：`agent_task(action="complete", task_id="t_0001")` 只代表你完成自己的 task（例如提醒已送、資料已查）；不代表使用者目標已閉環。若仍需確認用戶是否完成，另用 `schedule_action` 排追蹤

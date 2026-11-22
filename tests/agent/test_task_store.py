@@ -48,8 +48,18 @@ def test_task_due_wakeup_carries_the_current_description(tmp_path):
 
     content = _core(store)._inject_task_context(msg, msg.content)
 
-    assert "Description:\nAsk about the new dose" in content
+    assert "Description:\n  Ask about the new dose" in content
     assert content.index("Description:") < content.index("## Tasks (1)")
+
+
+def test_stale_wakeup_of_a_completed_task_carries_no_description(tmp_path):
+    store, _, done = _store(tmp_path)
+    msg = InboundMessage(
+        channel="system", content="[TASK DUE]", priority=3, sender="system",
+        metadata={"task_id": done.id, "task_due": True},
+    )
+
+    assert "Description:" not in _core(store)._inject_task_context(msg, msg.content)
 
 
 def test_heartbeat_gets_the_list_without_descriptions(tmp_path):
