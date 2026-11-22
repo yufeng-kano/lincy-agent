@@ -40,6 +40,8 @@ from ..ui.events import (
 )
 from ..worker.runner import run_simple_tool_loop
 from ..workspace import WorkspaceManager, WorkspaceInitializer
+from ..workspace.migrator import UnsupportedKernelVersion
+from .errors import WorkspaceNotReady
 
 
 class _RichUiSink:
@@ -195,7 +197,11 @@ def init_command() -> None:
         version = manager.get_kernel_version()
         console.print(f"[yellow]Workspace already initialized (v{version})[/yellow]")
 
-        if initializer.needs_upgrade():
+        try:
+            needs_upgrade = initializer.needs_upgrade()
+        except UnsupportedKernelVersion as e:
+            raise WorkspaceNotReady(str(e)) from e
+        if needs_upgrade:
             console.print("[yellow]Kernel upgrade available[/yellow]")
             if _confirm(console, "Upgrade kernel? (memory will be preserved)"):
                 initializer.upgrade_kernel()

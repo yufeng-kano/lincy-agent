@@ -71,10 +71,15 @@ class Migrator:
         version = self.get_current_version()
         current = _parse_version(version)
         if current < _parse_version(BASELINE_VERSION):
+            # `lincy init` never rebuilds an existing kernel, so name the two
+            # routes that actually work instead of "re-initialize".
             raise UnsupportedKernelVersion(
                 f"Kernel version {version} at {self.kernel_dir} is older than the "
-                f"migration baseline {BASELINE_VERSION} and cannot be upgraded; "
-                "upgrade it with a release from before the baseline, or re-initialize."
+                f"migration baseline {BASELINE_VERSION} and this release cannot upgrade it. "
+                f"Either upgrade it first with a release that still ships the migrations "
+                f"up to {BASELINE_VERSION}, or move {self.kernel_dir} aside and run "
+                "`uv run lincy init` for a fresh kernel (memory/ and personal-skills/ are "
+                "kept, but memory changes made by the skipped migrations are not applied)."
             )
         return [m for m in ALL_MIGRATIONS if _parse_version(m.version) > current]
 

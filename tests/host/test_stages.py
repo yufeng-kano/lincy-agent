@@ -159,3 +159,10 @@ def test_upgrade_notice_survives_until_the_real_start(env, monkeypatch):
     stages.upgrade_notice.clear(env.agent_os_dir)
     third = stages.validate(new_session=False, resume_id=None)
     assert third.upgrade_message == ""
+
+
+def test_kernel_below_migration_baseline_is_workspace_not_ready(env):
+    info = env.agent_os_dir / "kernel" / "info.yaml"
+    info.write_text("version: 0.86.0\n")
+    with pytest.raises(WorkspaceNotReady, match="older than the migration baseline"):
+        stages.validate(new_session=False, resume_id=None)
