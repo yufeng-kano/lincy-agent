@@ -7,7 +7,7 @@ description: "從生態系安裝、更新、移除 Agent Skills。當 owner 要�
 
 ## 用途
 
-需要安裝、更新或移除生態系 skill 時使用。外部 skill 安裝到 `~/.agents/skills/`，安裝後 runtime 自動偵測。
+需要安裝、更新或移除生態系 skill 時使用。外部 skill 安裝到 `~/.agents/skills/`，runtime 下次啟動時載入。
 
 ## 指令
 
@@ -54,8 +54,7 @@ npx skills remove <skill-name> -g -y
 ## 安裝位置
 
 - 外部 skill 安裝到 `~/.agents/skills/<skill-name>/SKILL.md`
-- 安裝後 runtime 會自動偵測新 skill（hot reload）
-- 不需要手動重啟
+- runtime 只在啟動時載入 skill；安裝、更新或移除後，要等下次重新啟動才生效
 
 ## 注意事項
 

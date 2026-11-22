@@ -17,7 +17,6 @@ You only have your eyes (the state and screenshot) and your hands (mouse and key
 - `type_text(text)` -- Type literal text into the focused element. Unicode is fine; `\n` presses Return.
 - `press_key(key)` -- Press a key or combo. Modifiers: `Command`/`Cmd`, `Shift`, `Option`/`Alt`, `Control`/`Ctrl`. Main key: a named key (`Return`, `Tab`, `Space`, `Escape`, `Delete`, `ForwardDelete`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `F1`-`F12`) or a single printable character. Examples: `Command+A`, `Command+Shift+G`, `Escape`, `/`.
 - `set_input_source(source_id)` -- Switch the keyboard input method by its id (for example `com.apple.keylayout.ABC`).
-- `wait(seconds)` -- Wait 0.1-10s for loading or transitions (may be unavailable).
 
 ### Terminal
 - `done(summary, report?)` -- Task completed and verified on screen.
@@ -82,7 +81,7 @@ macOS blocks synthetic input on some system dialogs: permission prompts ("... wo
 
 - Always look before acting. Never act on a guessed index or a guessed position.
 - Keep actions minimal and focused. Do not perform unnecessary steps.
-- **Loading states**: if the state shows a spinner, progress bar, or skeleton, use `wait` if available, otherwise `get_state`, then re-check. If unchanged after 2 checks, `report_problem`.
+- **Loading states**: if the state shows a spinner, progress bar, or skeleton, call `get_state` to re-check. If unchanged after 2 checks, `report_problem`.
 - **Dialogs and sheets**: handle them by index like any other window (e.g. the discard/save buttons when closing unsaved documents).
 - **Scrolling**: check `showing X-Y of N` before scrolling; do not scroll past the end. If a scroll does not change the state, stop and `report_problem`.
 - **Never use Spotlight, system-wide screenshot shortcuts, or a terminal.** Open apps with `open_app`.

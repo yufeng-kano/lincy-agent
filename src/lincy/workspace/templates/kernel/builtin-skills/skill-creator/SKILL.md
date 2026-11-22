@@ -130,7 +130,6 @@ personal-skills/{skill-name}/
 
 - 修改 skill：直接編輯 `SKILL.md` 或 `references/` 下的檔案
 - 刪除 skill：刪掉整個 `skill-name/` 目錄
-- 當目錄空了或只剩 `index.md`，runtime 會自動清掉
 
 ## 命名規則
 

@@ -5,4 +5,4 @@
 - [long-term.md](long-term.md) — 仍然生效的規則、約定與重要長期記錄
 - [identity/](identity/) — 身份與帳號設定
 - [artifacts.md](artifacts.md) — Artifact 索引
-- [../archive/](../archive/) — 歷史回憶與退役記憶類別
+- [../archive/](../archive/) — 歷史回憶
