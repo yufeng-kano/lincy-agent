@@ -1,8 +1,7 @@
-from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from lincy.agent.core import _run_responder
+from lincy.agent.responder import _run_responder
 from lincy.agent.skill_governance import (
     SKILL_PREREQUISITE_TOOL_NAME,
     SkillGovernanceRegistry,
@@ -47,7 +46,6 @@ def _write_discord_skill(tmp_path: Path) -> Path:
 
 def _console():
     console = MagicMock()
-    console.spinner.side_effect = lambda *a, **k: nullcontext()
     console.debug = False
     console.show_tool_use = False
     return console
@@ -97,6 +95,9 @@ class _Registry:
 
     def has_tool(self, name):
         return name in self._results
+
+    def is_concurrency_safe(self, name):
+        return False
 
     def execute(self, tool_call):
         self.executed.append(tool_call.name)

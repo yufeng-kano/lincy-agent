@@ -46,12 +46,10 @@ from ..memory import (
 from ..memory.backup import MemoryBackupManager
 from ..session import SessionManager
 from ..session.schema import SessionEntry
-from ..skills import rebuild_personal_skills_index
 from ..timezone_utils import get_tz, now as tz_now
 from ..tools import FilteredToolRegistry, ToolRegistry
 from ..ui.sink import UiSink
 from ..workspace import WorkspaceManager
-from . import responder as _responder
 from .heartbeat import (
     apply_quiet_hours,
     make_heartbeat_message,
@@ -64,7 +62,7 @@ from .compaction import ContextCompactionResult, ContextCompactor
 from .requeue import RequeuePolicy, TurnFailureCategory, classify_turn_failure, should_requeue_failed_turn
 from .token_telemetry import LatestTokenStatus, TokenTelemetry, TurnTokenUsage
 from .queue import PersistentPriorityQueue, QueueItem
-from .responder import _CommonGroundTurnDebug, _build_common_ground_text
+from .responder import _CommonGroundTurnDebug, _build_common_ground_text, _run_responder
 from ..tools.builtin.recall import format_context_tail
 from .turn_overlay import RECALL_PREFETCH_METADATA_KEY, build_turn_overlay_metadata
 from .run_helpers import (
@@ -89,9 +87,6 @@ from .scope import DEFAULT_SCOPE_RESOLVER
 from .turn_context import ProactiveTurnYield, TurnContext
 from .turn_effects import analyze_turn_effects
 from ..turn_timing import TURN_PROCESSING_STARTED_AT_KEY, build_turn_timing_metadata
-
-# Re-exported for backward compatibility with tests importing from
-# lincy.agent.core. AgentCore itself does not use every symbol here.
 from .turn_runtime import (
     _TurnMemorySnapshot,
     _build_artifact_registry_sync_reminder,
@@ -148,11 +143,6 @@ def _ensure_turn_runtime_metadata(
         event_timestamp=event_timestamp,
         processing_started_at=processing_started_at,
     )
-
-
-def _run_responder(*args, **kwargs) -> LLMResponse:
-    """Compatibility wrapper for the responder loop implementation."""
-    return _responder._run_responder(*args, **kwargs)
 
 
 # Inbound channels that are not a person talking to the agent. They never
@@ -227,7 +217,6 @@ class AgentCore:
         ui_debug: bool = False,
         ui_show_tool_use: bool = False,
         ui_timezone: str | None = None,
-        ui_gui_intent_max_chars: int | None = None,
         task_store: object | None = None,
         note_store: object | None = None,
     ):
@@ -249,7 +238,6 @@ class AgentCore:
         )
         if ui_timezone:
             self.console.set_timezone(ui_timezone)
-        self.console.gui_intent_max_chars = ui_gui_intent_max_chars
         self.workspace = workspace
         self.config = config
         self.agent_os_dir = agent_os_dir
@@ -287,23 +275,6 @@ class AgentCore:
         self.task_store = task_store
         self.note_store = note_store
         self._busy = threading.Event()
-
-    def _maybe_rescan_skills(self) -> None:
-        """Rescan skill roots if directory mtimes have changed."""
-        ctx = getattr(self.config, "context", None)
-        if ctx is None or not getattr(ctx, "skill_rescan", False):
-            return
-        skill_registry = getattr(self, "skill_registry", None)
-        if skill_registry is None:
-            return
-        if skill_registry.needs_rescan():
-            logger.info("Skill root changed; rescanning skills")
-            self.skill_registry = SkillGovernanceRegistry.load(
-                self.agent_os_dir,
-                governance_config=self.config.tools.skill_governance,
-            )
-            rebuild_personal_skills_index(self.agent_os_dir)
-            self.builder.reload_boot_files()
 
     def _telemetry(self) -> TokenTelemetry:
         telemetry = getattr(self, "_token_telemetry", None)
@@ -1793,8 +1764,6 @@ class AgentCore:
 
     def _process_inbound(self, msg: InboundMessage, receipt: Path | None) -> None:
         """Process one inbound message through the turn pipeline."""
-        self._maybe_rescan_skills()
-
         # Pre-sleep sync: memory sync only, no brain turn
         if msg.metadata.get("pre_sleep_sync"):
             self._handle_pre_sleep_sync(receipt)

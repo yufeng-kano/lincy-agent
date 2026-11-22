@@ -343,7 +343,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
 
     debug = config.ui.debug
     console.set_debug(debug)
-    console.set_current_user(user_id)
     console.set_show_tool_use(config.ui.show_tool_use)
     # Surface LLM retry attempts in normal UI (not only debug mode).
     _install_llm_retry_ui_handler(console)

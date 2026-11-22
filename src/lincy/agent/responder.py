@@ -21,7 +21,6 @@ from ..llm.base import LLMClient
 from ..llm.schema import Message, ToolCall, ToolDefinition
 from ..memory import is_failed_memory_edit_result, summarize_memory_edit_failure
 from ..tools import ToolRegistry
-from .tool_setup import should_skip_tool_spinner
 from .run_helpers import (
     _debug_print_responder_output,
     _emit_reasoning_block_if_needed,
@@ -175,10 +174,6 @@ def _format_memory_edit_failure_summaries(summaries: list[str]) -> str:
     return text
 
 
-# Compatibility aliases for scripts/tests that import private responder names.
-_advance_responder_cache_breakpoint = advance_cache_breakpoint
-
-
 def _maybe_defer_tool_round_for_skills(
     *,
     response: LLMResponse,
@@ -252,8 +247,7 @@ def _run_responder(
     """Run responder with the tool-call loop and return the final response."""
     def _call_model(call_messages: list[Message]) -> LLMResponse:
         _raise_if_cancel_requested(is_cancel_requested, on_pending=on_cancel_pending)
-        with console.spinner():
-            model_response = client.chat_with_tools(call_messages, tools)
+        model_response = client.chat_with_tools(call_messages, tools)
         if on_model_response is not None:
             on_model_response(model_response)
         _raise_if_cancel_requested(is_cancel_requested, on_pending=on_cancel_pending)
@@ -266,7 +260,7 @@ def _run_responder(
         )
         return model_response
 
-    messages = _advance_responder_cache_breakpoint(messages)
+    messages = advance_cache_breakpoint(messages)
     response = _call_model(messages)
 
     memory_edit_turn_fail_streak = 0
@@ -312,19 +306,17 @@ def _run_responder(
         if deferred_results is not None:
             tool_results_this_round = deferred_results
             messages = builder.build(conversation)
-            messages = _advance_responder_cache_breakpoint(messages)
+            messages = advance_cache_breakpoint(messages)
             response = _call_model(messages)
             continue
 
         # Split tool calls into concurrent-safe and sequential.
-        _is_safe = getattr(registry, "is_concurrency_safe", None)
         concurrent_calls = [
             tc for tc in response.tool_calls
             if (
                 tc.name not in _STATE_COMMIT_TOOLS
-                and _is_safe
                 and registry.has_tool(tc.name)
-                and _is_safe(tc.name)
+                and registry.is_concurrency_safe(tc.name)
             )
         ]
         sequential_calls = [
@@ -453,16 +445,7 @@ def _run_responder(
                 tool_results_this_round[tool_call.id] = result
                 continue
 
-            skip_spinner = should_skip_tool_spinner(
-                tool_call.name,
-                tool_call.arguments,
-                show_tool_use=console.show_tool_use,
-            )
-            if skip_spinner:
-                result = registry.execute(tool_call)
-            else:
-                with console.spinner("Executing..."):
-                    result = registry.execute(tool_call)
+            result = registry.execute(tool_call)
             console.print_tool_result(tool_call, result.content)
             conversation.add_tool_result(tool_call.id, tool_call.name, result.content)
             tool_results_this_round[tool_call.id] = result
@@ -516,7 +499,7 @@ def _run_responder(
             # is gone (e.g. removed meanwhile) end the turn as before.
             if on_preempt is not None and on_preempt():
                 messages = builder.build(conversation)
-                messages = _advance_responder_cache_breakpoint(messages)
+                messages = advance_cache_breakpoint(messages)
                 response = _call_model(messages)
                 continue
             response.content = None
@@ -557,7 +540,7 @@ def _run_responder(
             memory_edit_turn_fail_streak = 0
 
         messages = builder.build(conversation)
-        messages = _advance_responder_cache_breakpoint(messages)
+        messages = advance_cache_breakpoint(messages)
         response = _call_model(messages)
 
     return response

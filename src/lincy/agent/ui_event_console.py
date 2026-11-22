@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import json
-from contextlib import contextmanager
 from datetime import datetime
+from typing import Protocol
 
 from ..timezone_utils import now as tz_now
-from typing import Iterator, Protocol
 
 from ..ui.claude_code_stream_json import parse_claude_code_stream_json_line
 from ..ui.formatter import (
@@ -73,7 +72,6 @@ class AgentUiPort(Protocol):
     def print_ctx_status(self, text: str) -> None: ...
     def print_goodbye(self) -> None: ...
     def set_timezone(self, timezone: str) -> None: ...
-    def spinner(self, text: str = "Thinking...") -> Iterator[None]: ...
 
 
 class UiEventConsole:
@@ -83,11 +81,7 @@ class UiEventConsole:
         self._ui = ui_sink
         self.debug = debug
         self.show_tool_use = show_tool_use
-        self._current_user: str | None = None
         self._timezone: str | None = None
-
-    def set_current_user(self, user_id: str) -> None:
-        self._current_user = user_id
 
     def set_timezone(self, timezone: str) -> None:
         self._timezone = timezone
@@ -367,8 +361,3 @@ class UiEventConsole:
                         self._ui.emit(ToolResultEvent(name=entry.name or "tool", summary=result_text))
             self.print_outbound(user_entry.channel or "cli", user_entry.sender, last_response_text)
             self._ui.emit(ProcessingFinishedEvent(channel=user_entry.channel or "cli", interrupted=False))
-
-    @contextmanager
-    def spinner(self, text: str = "Thinking...") -> Iterator[None]:
-        """No-op context manager for compatibility with AgentCore."""
-        yield
