@@ -59,9 +59,6 @@ class FakeHandle:
     def request_restart(self) -> None:
         self.calls.append(("restart",))
 
-    def token_status(self) -> str:
-        return ""
-
     def shell_sessions(self) -> list[dict]:
         return [{"id": "sh-1"}]
 
@@ -115,16 +112,13 @@ async def test_health_shape(setup):
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {
-        "status", "state", "pid", "session_id", "started_at", "git_sha", "upgrade", "web",
+        "state", "pid", "session_id", "started_at", "git_sha", "upgrade", "web",
     }
-    assert body["status"] == "ok"
     assert body["state"] == "ready"
     assert body["session_id"] == "s-1"
     assert body["git_sha"] == "deadbee"
     assert body["web"] == "disabled"
-    assert body["upgrade"] == {
-        "state": "idle", "from_sha": None, "to_sha": None, "error": None, "started_at": None,
-    }
+    assert body["upgrade"] == {"state": "idle", "from_sha": None, "error": None}
 
     app.state.web_status = "ready"
     assert (await client.get("/api/agent/health")).json()["web"] == "ready"

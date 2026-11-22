@@ -1,11 +1,10 @@
-"""macOS app tool implementation."""
+"""notes_tool: Apple Notes read from NoteStore.sqlite, written through AppleScript."""
 
 from __future__ import annotations
 
 import base64
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-import hashlib
 from html import escape as html_escape
 import re
 from typing import Any
@@ -27,19 +26,26 @@ from .notes_template import (
     _write_json_file,
 )
 from .notes_store import NoteStore, StoredNote
-from .runtime import (
-    _APPLE_NOTES_CACHE_VERSION,
-    _APPLE_NOTES_DEFAULT_SEARCH_LIMIT,
-    _APPLE_NOTES_IMAGE_PROMPT,
-    _APPLE_NOTES_MAX_NOTE_WORKERS,
-    _APPLE_NOTES_SUMMARY_MAX_INPUT_CHARS,
-    _APPLE_NOTES_SUMMARY_SYSTEM_PROMPT,
-    _DATA_IMAGE_RE,
-    _datetime_in_app_tz,
-    _error,
-    _json_output,
-    _parse_local_datetime,
-    logger,
+from .runtime import _error, _json_output, _parse_local_datetime, logger
+
+_APPLE_NOTES_CACHE_VERSION = "2"
+_APPLE_NOTES_DEFAULT_SEARCH_LIMIT = 5
+_APPLE_NOTES_SUMMARY_MAX_INPUT_CHARS = 20_000
+_APPLE_NOTES_MAX_NOTE_WORKERS = 4
+_APPLE_NOTES_IMAGE_PROMPT = (
+    "這是 Apple 備忘錄裡的內嵌圖片。"
+    "請用繁體中文提取可讀文字，並簡短說明這張圖對筆記內容最重要的資訊。"
+    "只回純文字，不要加前言，控制在 200 字內。"
+)
+_APPLE_NOTES_SUMMARY_SYSTEM_PROMPT = (
+    "你是 Apple Notes 搜尋摘要器。"
+    "請用繁體中文輸出 2 到 3 句短摘要，幫主模型快速判斷這則筆記值不值得打開。"
+    "優先保留主題、關鍵名詞、時間、人名、待辦或決策。"
+    "只回摘要，不要列點，不要補充多餘前言。"
+)
+_DATA_IMAGE_RE = re.compile(
+    r"<img\b[^>]*\bsrc=(?P<quote>[\"'])(?P<src>data:image/[^\"']+)(?P=quote)[^>]*>",
+    flags=re.IGNORECASE | re.DOTALL,
 )
 
 NOTES_TOOL_DEFINITION = ToolDefinition(
@@ -189,8 +195,7 @@ return { ok: true, body_html: valueOrNull(Application("Notes").notes.byId(payloa
     def _read_fresh_note_cache(self, note: StoredNote) -> dict[str, Any] | None:
         """Load the cache entry only when it matches the note's current version.
 
-        modified_at is truncated to whole seconds like Notes scripting, so a
-        create followed by an update within one second would look unchanged;
+        modified_at is truncated to whole seconds, so a create followed by an update within one second would look unchanged;
         the full-precision database timestamp tells them apart. Without a
         timestamp freshness cannot be proven, so nothing is fresh.
         """
@@ -246,14 +251,18 @@ return { ok: true, body_html: valueOrNull(Application("Notes").notes.byId(payloa
         note_id: str,
         body_html: str,
         plaintext: str,
-    ) -> tuple[str, list[str], bool]:
-        """Convert raw Notes HTML into Markdown and replace inline images with text."""
-        image_hashes: list[str] = []
+    ) -> tuple[str, int, bool]:
+        """Convert raw Notes HTML into Markdown and replace inline images with text.
+
+        Returns the Markdown, the number of decodable images and whether the
+        body has any inline image.
+        """
+        image_count = 0
         image_counter = 0
         has_images = False
 
         def replace_data_image(match: re.Match[str]) -> str:
-            nonlocal image_counter, has_images
+            nonlocal image_count, image_counter, has_images
             has_images = True
             image_counter += 1
             src = match.group("src")
@@ -261,9 +270,9 @@ return { ok: true, body_html: valueOrNull(Application("Notes").notes.byId(payloa
             media_type = header[5:].split(";", 1)[0] if header.startswith("data:") else "image/png"
             try:
                 image_bytes = base64.b64decode(data_part, validate=False)
-                image_hashes.append(hashlib.sha256(image_bytes).hexdigest())
             except Exception:
                 return f"<p>[Embedded image {image_counter}]</p>"
+            image_count += 1
             description = self._describe_embedded_image(
                 image_bytes=image_bytes,
                 media_type=media_type,
@@ -282,10 +291,10 @@ return { ok: true, body_html: valueOrNull(Application("Notes").notes.byId(payloa
             "apple-notes render note_id=%s has_images=%s image_count=%d markdown_chars=%d",
             note_id,
             has_images,
-            len(image_hashes),
+            image_count,
             len(markdown),
         )
-        return markdown, image_hashes, has_images
+        return markdown, image_count, has_images
 
     @llm_session("notes_summarizer")
     def _summarize_note_content(self, *, title: str | None, content_markdown: str) -> str:
@@ -326,7 +335,6 @@ return { ok: true, body_html: valueOrNull(Application("Notes").notes.byId(payloa
                 "content_chars": 0,
                 "has_images": False,
                 "image_count": 0,
-                "image_hashes": [],
                 "source_url": None,
                 "content_kind": "locked_note",
                 "search_summary": "",
@@ -342,7 +350,7 @@ return { ok: true, body_html: valueOrNull(Application("Notes").notes.byId(payloa
             return {**cached, **note.meta}
 
         body_html = self._notes_fetch_body(note_id=note_id)
-        content_markdown, image_hashes, has_images = self._render_note_markdown(
+        content_markdown, image_count, has_images = self._render_note_markdown(
             note_id=note_id,
             body_html=body_html,
             plaintext=note.text or "",
@@ -354,8 +362,7 @@ return { ok: true, body_html: valueOrNull(Application("Notes").notes.byId(payloa
             "content_markdown": content_markdown,
             "content_chars": len(content_markdown),
             "has_images": has_images,
-            "image_count": len(image_hashes),
-            "image_hashes": image_hashes,
+            "image_count": image_count,
             "source_url": source_url,
             "content_kind": _coerce_note_content_kind(
                 source_url=source_url,
@@ -464,7 +471,7 @@ return { ok: true, body_html: valueOrNull(Application("Notes").notes.byId(payloa
     ) -> dict[str, Any]:
         """Search notes from the Notes database; only the returned page is rendered."""
         bounds = {
-            name: _datetime_in_app_tz(_parse_local_datetime(value, field_name=name))
+            name: _parse_local_datetime(value, field_name=name)
             for name, value in (
                 ("created_after", created_after),
                 ("created_before", created_before),
@@ -782,13 +789,7 @@ end tell
             folder = store.find_folder(folder_id=folder_id, folder_path=folder_path)
         if folder is None:
             return {"ok": False, "error": "notes folder not found"}
-        return {
-            "ok": True,
-            "folder_id": folder["id"],
-            "folder_path": folder["path"],
-            "account": folder["account"],
-            "folder_name": folder["name"],
-        }
+        return {"ok": True, "folder_id": folder["id"], "folder_path": folder["path"]}
 
 
 def create_notes_tool(bridge: MacOSAppBridge) -> Callable[..., str]:

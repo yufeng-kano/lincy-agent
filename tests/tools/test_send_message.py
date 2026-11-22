@@ -7,8 +7,6 @@ from lincy.agent.scope import DEFAULT_SCOPE_RESOLVER
 from lincy.agent.shared_state import SharedStateStore
 from lincy.agent.turn_context import TurnContext
 from lincy.tools.builtin.send_message import (
-    SEND_MESSAGE_DEFINITION,
-    build_send_message_definition,
     create_send_message,
 )
 
@@ -40,22 +38,6 @@ def _make_tool(
         scope_resolver=scope_resolver,
         pending_scope_check=pending_scope_check,
     )
-
-
-class TestDefinition:
-    def test_name(self):
-        assert SEND_MESSAGE_DEFINITION.name == "send_message"
-
-    def test_required_params(self):
-        assert set(SEND_MESSAGE_DEFINITION.required) == {"channel", "body"}
-
-    def test_body_param_exists(self):
-        assert "body" in SEND_MESSAGE_DEFINITION.parameters
-        assert "segments" not in SEND_MESSAGE_DEFINITION.parameters
-
-    def test_batch_guidance_can_be_disabled(self):
-        definition = build_send_message_definition(batch_guidance_enabled=False)
-        assert "splitting across rounds" not in definition.description
 
 
 class TestValidation:

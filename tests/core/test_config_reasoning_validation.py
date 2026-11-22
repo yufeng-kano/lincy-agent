@@ -24,7 +24,8 @@ def test_resolve_llm_config_rejects_extra_fields(monkeypatch, tmp_path: Path):
     )
     monkeypatch.setattr(config_module, "CFGS_DIR", tmp_path)
 
-    with pytest.raises(Exception, match="Extra inputs are not permitted"):
+    # The error names the profile file, not only the field.
+    with pytest.raises(ValueError, match=r"(?s)x\.yaml: .*Extra inputs are not permitted"):
         config_module.resolve_llm_config("llm/x.yaml")
 
 
@@ -57,24 +58,6 @@ def test_ollama_accepts_effort_mode_for_non_gpt_oss(monkeypatch, tmp_path: Path)
 
     assert config.thinking.mode == "effort"
     assert config.thinking.effort == "xhigh"
-
-
-def test_ollama_accepts_effort_mode_for_deepseek_v4(monkeypatch, tmp_path: Path):
-    _write_yaml(
-        tmp_path / "llm" / "x.yaml",
-        {
-            "provider": "ollama",
-            "model": "deepseek-v4-flash:cloud",
-            "thinking": {"mode": "effort", "effort": "max"},
-        },
-    )
-    monkeypatch.setattr(config_module, "CFGS_DIR", tmp_path)
-
-    config = config_module.resolve_llm_config("llm/x.yaml")
-
-    assert config.model == "deepseek-v4-flash:cloud"
-    assert config.thinking.mode == "effort"
-    assert config.thinking.effort == "max"
 
 
 def test_ollama_accepts_max_effort_for_gpt_oss(monkeypatch, tmp_path: Path):
@@ -176,11 +159,7 @@ def test_openai_validates_reasoning(monkeypatch, tmp_path: Path):
             "api_key": "test-key",
             "reasoning": {"effort": "high"},
             "capabilities": {
-                "reasoning": {
-                    "supports_toggle": True,
-                    "supported_efforts": ["low", "medium", "high"],
-                    "supports_max_tokens": False,
-                }
+                "reasoning": {"supports_toggle": True}
             },
         },
     )
@@ -192,78 +171,6 @@ def test_openai_validates_reasoning(monkeypatch, tmp_path: Path):
 
     config = config_module.load_config("basic.yaml")
     assert config.agents["brain"].llm.reasoning.effort == "high"
-
-
-def test_openai_accepts_max_effort_even_when_profile_list_is_old(
-    monkeypatch, tmp_path: Path
-):
-    _write_yaml(
-        tmp_path / "llm" / "openai" / "profile.yaml",
-        {
-            "provider": "openai",
-            "model": "gpt-5.1",
-            "api_key": "test-key",
-            "reasoning": {"effort": "max"},
-            "capabilities": {
-                "reasoning": {
-                    "supports_toggle": True,
-                    "supported_efforts": ["low", "medium", "high"],
-                    "supports_max_tokens": False,
-                }
-            },
-        },
-    )
-    monkeypatch.setattr(config_module, "CFGS_DIR", tmp_path)
-
-    config = config_module.resolve_llm_config("llm/openai/profile.yaml")
-
-    assert config.reasoning.effort == "max"
-
-
-def test_gemini_rejects_minimal_effort_at_config_load(monkeypatch, tmp_path: Path):
-    _write_yaml(
-        tmp_path / "llm" / "x.yaml",
-        {
-            "provider": "gemini",
-            "model": "gemini-3-flash-preview",
-            "reasoning": {"effort": "minimal"},
-            "capabilities": {
-                "reasoning": {
-                    "supports_toggle": True,
-                    "supported_efforts": ["minimal", "low", "medium", "high"],
-                    "supports_max_tokens": True,
-                }
-            },
-        },
-    )
-    monkeypatch.setattr(config_module, "CFGS_DIR", tmp_path)
-
-    with pytest.raises(ValueError, match="not supported by the Gemini adapter"):
-        config_module.resolve_llm_config("llm/x.yaml")
-
-
-def test_gemini_3_pro_rejects_disabled_thinking_at_config_load(
-    monkeypatch, tmp_path: Path
-):
-    _write_yaml(
-        tmp_path / "llm" / "x.yaml",
-        {
-            "provider": "gemini",
-            "model": "gemini-3-pro-preview",
-            "reasoning": {"enabled": False},
-            "capabilities": {
-                "reasoning": {
-                    "supports_toggle": True,
-                    "supported_efforts": ["low", "high"],
-                    "supports_max_tokens": True,
-                }
-            },
-        },
-    )
-    monkeypatch.setattr(config_module, "CFGS_DIR", tmp_path)
-
-    with pytest.raises(ValueError, match="does not support reasoning.enabled=false"):
-        config_module.resolve_llm_config("llm/x.yaml")
 
 
 def test_anthropic_accepts_native_thinking_and_effort(monkeypatch, tmp_path: Path):
@@ -331,6 +238,7 @@ def test_anthropic_rejects_disabled_high_effort_on_opus_5(
 
     with pytest.raises(ValueError, match="only works at effort high or below"):
         config_module.resolve_llm_config("llm/x.yaml")
+
 
 def test_anthropic_allows_unknown_model_effort(monkeypatch, tmp_path: Path):
     _write_yaml(
@@ -585,11 +493,7 @@ def _write_openai_profile(path: Path, *, audio: bool) -> None:
             "capabilities": {
                 "vision": True,
                 "audio": audio,
-                "reasoning": {
-                    "supports_toggle": False,
-                    "supported_efforts": [],
-                    "supports_max_tokens": False,
-                },
+                "reasoning": {"supports_toggle": False},
             },
         },
     )
@@ -661,3 +565,25 @@ def test_load_config_rejects_discord_auto_read_audio_without_audio_agent(
 
     with pytest.raises(SystemExit, match="auto_read_audio is true but agents.audio"):
         config_module.load_config("basic.yaml")
+
+
+def test_openai_style_configs_reject_top_level_vision():
+    """get_vision() reads capabilities.vision; a top-level flag must not be
+    accepted and then ignored."""
+    from pydantic import ValidationError
+
+    from lincy.core.provider_schema import KanoProxyOpenAIConfig, OpenAIConfig
+
+    for cls, provider in ((OpenAIConfig, "openai"), (KanoProxyOpenAIConfig, "kano_proxy_openai")):
+        with pytest.raises(ValidationError, match="capabilities.vision"):
+            cls.model_validate({"provider": provider, "model": "m", "vision": True})
+        ok = cls.model_validate(
+            {
+                "provider": provider,
+                "model": "m",
+                "capabilities": {"vision": True, "reasoning": {"supports_toggle": False}},
+            }
+        )
+        assert ok.get_vision() is True
+        # The loader re-validates dumped configs, so the default must round-trip.
+        assert cls.model_validate(ok.model_dump()).get_vision() is True

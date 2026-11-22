@@ -1,27 +1,14 @@
 import logging
 import os
 from pathlib import Path
-from typing import TypeVar
 from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 from dotenv import dotenv_values
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
-from .schema import (
-    AnthropicConfig,
-    AppConfig,
-    DeepSeekConfig,
-    GeminiConfig,
-    HeyrouteConfig,
-    KanoProxyConfig,
-    LLMConfig,
-    LiteLLMConfig,
-    OllamaNativeConfig,
-    OpenAIConfig,
-    OpenRouterConfig,
-)
-from ..timezone_utils import validate_timezone_spec
+from .provider_schema import LLMConfig, OpenRouterConfig
+from .schema import AppConfig
 
 _dotenv_values = dotenv_values()
 
@@ -29,28 +16,15 @@ CFGS_DIR = Path(__file__).parent.parent.parent.parent / "cfgs"
 
 logger = logging.getLogger(__name__)
 
-T = TypeVar(
-    "T",
-    OllamaNativeConfig,
-    DeepSeekConfig,
-    OpenAIConfig,
-    AnthropicConfig,
-    HeyrouteConfig,
-    KanoProxyConfig,
-    GeminiConfig,
-    OpenRouterConfig,
-    LiteLLMConfig,
-)
-
 
 def _load_yaml(path: Path) -> dict:
     with open(path) as f:
         return yaml.safe_load(f)
 
 
-def _resolve_api_key(config: T) -> T:
+def _resolve_api_key(config: LLMConfig) -> LLMConfig:
     """Resolve api_key from environment variable if api_key_env is set."""
-    if not hasattr(config, "api_key_env") or config.api_key_env is None:
+    if config.api_key_env is None:
         return config
 
     api_key = _dotenv_values.get(config.api_key_env) or os.getenv(config.api_key_env)
@@ -89,11 +63,6 @@ def _resolve_cfg_relative_path(config_path: str) -> Path:
     return CFGS_DIR / relative
 
 
-def _override_path_for(config_path: Path) -> Path:
-    """Return the sibling ``<name>.override.yaml`` for a config file."""
-    return config_path.with_name(f"{config_path.stem}.override.yaml")
-
-
 def _merge_override(base: dict, override: dict, *, prefix: str = "") -> list[str]:
     """Deep-merge ``override`` into ``base`` in place; return overridden paths.
 
@@ -113,150 +82,6 @@ def _merge_override(base: dict, override: dict, *, prefix: str = "") -> list[str
     return applied
 
 
-# Config paths removed by past releases. Kernel migrations cannot repair
-# these: load_config() runs at startup before the migrator, and an untracked
-# cfgs/agent.override.yaml is outside the workspace the migrator scans.
-# Stripping them here keeps an existing install bootable. Unknown keys outside
-# this list still fail strict validation, so typos are not silently ignored --
-# see docs/dev/local-config-override.md.
-_RETIRED_CONFIG_PATHS: tuple[tuple[str, ...], ...] = (
-    # Kernel 0.76.8: staged planning, skill_checker, conscience
-    ("agents", "brain", "staged_planning"),
-    ("agents", "skill_checker"),
-    ("agents", "conscience"),
-    # Kernel 0.76.9: format_reminders, decision_reminder, copilot initiator policy
-    ("features", "copilot"),
-    ("features", "format_reminders"),
-    ("features", "decision_reminder"),
-    # Kernel 0.77.0: chat_proxy providers dropped
-    ("features", "codex_remote_compaction"),
-    # Kernel 0.86.0: the temp-memory log became a state file (m0186)
-    ("tools", "memory_sync", "every_n_turns"),
-    ("maintenance", "archive"),
-    ("maintenance", "curate", "digest_retain_days"),
-    ("maintenance", "curate", "digest_max_chars"),
-)
-
-
-def _drop_retired_config_paths(raw: dict, *, source: Path) -> None:
-    """Delete config keys retired by a past release, warning for each one."""
-    for path in _RETIRED_CONFIG_PATHS:
-        node: object = raw
-        for key in path[:-1]:
-            node = node.get(key) if isinstance(node, dict) else None
-        if not isinstance(node, dict) or path[-1] not in node:
-            continue
-        del node[path[-1]]
-        logger.warning(
-            "Ignoring retired config key %s in %s; remove it from the file.",
-            ".".join(path),
-            source,
-        )
-
-
-# LLM providers and profile dirs removed in kernel 0.77.0 (chat_proxy
-# providers dropped). Same rationale as _RETIRED_CONFIG_PATHS: the migrator
-# cannot reach an untracked cfgs/agent.override.yaml, and load_config() would
-# otherwise exit on the missing profile file (or the removed provider
-# discriminator) before any migration runs. Kept in sync with
-# migrations/m0174_remove_chat_proxy_providers.py (that one rewrites workspace
-# copies on disk; this one keeps the merged runtime config loadable).
-_REMOVED_LLM_PROVIDERS = frozenset({"claude_code", "codex", "copilot", "grok"})
-# Dirs whose provider itself was removed: rewrite even if the file exists,
-# because LLMConfig can no longer validate it.
-_REMOVED_LLM_PROVIDER_DIRS = (
-    "cfgs/llm/claude_code/",
-    "cfgs/llm/codex/",
-    "cfgs/llm/copilot/",
-    "cfgs/llm/grok/",
-)
-# Dirs whose shipped profiles were deleted but whose provider is still
-# supported: an existing file there is a user-created custom profile and
-# must load untouched.
-_RETIRED_LLM_PROFILE_DIRS = (
-    "cfgs/llm/deepseek/",
-    "cfgs/llm/gemini/",
-    "cfgs/llm/heyroute/",
-    "cfgs/llm/litellm/",
-)
-_RETIRED_LLM_PATH_MAP = {
-    "cfgs/llm/heyroute/claude-opus-5/thinking.yaml": "cfgs/llm/anthropic/claude-opus-5/thinking.yaml",
-    "cfgs/llm/codex/gpt-5.5/thinking.yaml": "cfgs/llm/kano-proxy/worker.yaml",
-    "cfgs/llm/codex/gpt-5.5/low-thinking.yaml": "cfgs/llm/anthropic/claude-haiku-4.5/no-thinking.yaml",
-    "cfgs/llm/deepseek/deepseek-v4-flash/no-thinking.yaml": "cfgs/llm/anthropic/claude-haiku-4.5/no-thinking.yaml",
-    "cfgs/llm/deepseek/deepseek-v4-pro/thinking.yaml": "cfgs/llm/anthropic/claude-opus-5/thinking.yaml",
-    "cfgs/llm/deepseek/deepseek-v4-pro/no-thinking.yaml": "cfgs/llm/anthropic/claude-haiku-4.5/no-thinking.yaml",
-}
-_RETIRED_LLM_FALLBACK_PATH = "cfgs/llm/kano-proxy/worker.yaml"
-
-
-def _map_retired_llm_path(value: object) -> object:
-    if isinstance(value, dict):
-        # Inline provider config (previously valid): a removed provider no
-        # longer validates, so reroute the whole entry to a kept profile.
-        if value.get("provider") in _REMOVED_LLM_PROVIDERS:
-            return _RETIRED_LLM_FALLBACK_PATH
-        return value
-    if not isinstance(value, str):
-        return value
-    normalized = value if value.startswith("cfgs/") else f"cfgs/{value}"
-    if any(normalized.startswith(prefix) for prefix in _REMOVED_LLM_PROVIDER_DIRS):
-        # Removed provider: even an existing custom file cannot validate.
-        return _RETIRED_LLM_PATH_MAP.get(normalized, _RETIRED_LLM_FALLBACK_PATH)
-    # A file that exists is a user-created custom profile (deepseek, gemini,
-    # heyroute and litellm providers are still supported, only their shipped
-    # profiles were deleted) -- never reroute it.
-    if _resolve_cfg_relative_path(value).exists():
-        return value
-    if normalized in _RETIRED_LLM_PATH_MAP:
-        return _RETIRED_LLM_PATH_MAP[normalized]
-    if any(normalized.startswith(prefix) for prefix in _RETIRED_LLM_PROFILE_DIRS):
-        return _RETIRED_LLM_FALLBACK_PATH
-    return value
-
-
-def _rewrite_retired_llm_paths(raw: dict, *, source: Path) -> None:
-    """Rewrite retired LLM profile paths in place, warning for each one."""
-    agents = raw.get("agents")
-    if not isinstance(agents, dict):
-        return
-    for agent_name, agent_config in agents.items():
-        if not isinstance(agent_config, dict):
-            continue
-
-        def _replace(field: str, value: object) -> object:
-            mapped = _map_retired_llm_path(value)
-            if mapped != value:
-                logger.warning(
-                    "Rewriting retired LLM profile %s -> %s for agents.%s.%s "
-                    "in %s; update the file.",
-                    value,
-                    mapped,
-                    agent_name,
-                    field,
-                    source,
-                )
-            return mapped
-
-        if "llm" in agent_config:
-            agent_config["llm"] = _replace("llm", agent_config["llm"])
-        fallbacks = agent_config.get("llm_fallbacks")
-        if isinstance(fallbacks, list):
-            mapped_fallbacks = [
-                _replace("llm_fallbacks", item) for item in fallbacks
-            ]
-            if mapped_fallbacks != fallbacks:
-                # Only a rewritten list gets deduped: mapping several retired
-                # profiles can collapse onto the same kept profile (or the
-                # primary), which the failover chain must not repeat.
-                deduped: list[object] = []
-                for item in mapped_fallbacks:
-                    if item == agent_config.get("llm") or item in deduped:
-                        continue
-                    deduped.append(item)
-                agent_config["llm_fallbacks"] = deduped
-
-
 def load_raw_agent_config(
     config_path: str = "agent.yaml",
     *,
@@ -269,13 +94,11 @@ def load_raw_agent_config(
     """
     full_path = _resolve_cfg_relative_path(config_path)
     raw = _load_yaml(full_path) or {}
-    _drop_retired_config_paths(raw, source=full_path)
-    _rewrite_retired_llm_paths(raw, source=full_path)
 
     if not apply_override:
         return raw
 
-    override_path = _override_path_for(full_path)
+    override_path = full_path.with_name(f"{full_path.stem}.override.yaml")
     if not override_path.exists():
         return raw
 
@@ -285,8 +108,6 @@ def load_raw_agent_config(
     if not isinstance(override, dict):
         raise SystemExit(f"Config error: {override_path} must contain a YAML mapping")
 
-    _drop_retired_config_paths(override, source=override_path)
-    _rewrite_retired_llm_paths(override, source=override_path)
     applied = _merge_override(raw, override)
     if applied:
         logger.info("Applied %s: %s", override_path.name, ", ".join(sorted(applied)))
@@ -299,7 +120,11 @@ def resolve_llm_config(llm_path: str) -> LLMConfig:
     raw = _load_yaml(full_path)
 
     adapter = TypeAdapter(LLMConfig)
-    config = adapter.validate_python(raw)
+    try:
+        config = adapter.validate_python(raw)
+    except ValidationError as exc:
+        # The pydantic message names the field but not which profile file.
+        raise ValueError(f"{full_path}: {exc}") from exc
     config = config.validate_reasoning(source_path=full_path)
     return _resolve_api_key(config)
 
@@ -444,14 +269,3 @@ def _validate_audio_agent(config: AppConfig) -> None:
             "support audio input"
         )
 
-
-def load_app_timezone(config_path: str = "agent.yaml") -> str:
-    """Load only ``app.timezone`` from the main config."""
-    raw = load_raw_agent_config(config_path)
-    app_raw = raw.get("app")
-    if not isinstance(app_raw, dict):
-        raise ValueError("Config error: app section is required in agent config")
-    timezone = app_raw.get("timezone", "UTC")
-    if not isinstance(timezone, str):
-        raise ValueError("Config error: app.timezone must be a string")
-    return validate_timezone_spec(timezone)

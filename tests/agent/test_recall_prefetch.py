@@ -51,7 +51,7 @@ def _make_core(tmp_path: Path, recall_agent) -> AgentCore:
     core.console.debug = False
     core.config = SimpleNamespace(
         context=SimpleNamespace(
-            common_ground=SimpleNamespace(enabled=False),
+            common_ground=SimpleNamespace(),
             boot_files=["memory/agent/long-term.md"],
             boot_files_as_tool=["memory/agent/temp-memory.md"],
         ),
@@ -119,9 +119,9 @@ def test_retry_reuses_cached_prefetch_instead_of_searching_again(tmp_path: Path)
     )
     core.conversation.truncate_to(first.pre_turn_anchor)
     agent.result = "changed"
-    retry = core._prepare_retry_turn_attempt(
+    retry = core._prepare_turn_attempt(
         "did he take the medicine", channel="cli", sender="tester", timestamp=None,
-        turn_metadata=metadata,
+        turn_metadata=metadata, retry=True,
     )
 
     assert len(agent.calls) == 1

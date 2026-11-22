@@ -17,7 +17,6 @@ def run_side_channel_tool_loop(
     execute_fn: Callable[[ToolCall], object | None],
     console: AgentUiPort,
     max_iterations: int,
-    spinner_label: str | None = None,
     raise_if_cancel_requested: Callable[[], None] | None = None,
     on_response: Callable[[LLMResponse], bool] | None = None,
 ) -> LLMResponse:
@@ -26,8 +25,7 @@ def run_side_channel_tool_loop(
     for _ in range(max(1, max_iterations)):
         if raise_if_cancel_requested is not None:
             raise_if_cancel_requested()
-        with console.spinner(spinner_label):
-            response = client.chat_with_tools(messages, tools)
+        response = client.chat_with_tools(messages, tools)
         if raise_if_cancel_requested is not None:
             raise_if_cancel_requested()
         if on_response is not None and on_response(response):

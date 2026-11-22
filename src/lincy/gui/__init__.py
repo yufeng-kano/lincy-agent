@@ -9,40 +9,26 @@
   screenshot_by_subagent (worker.py)
 """
 
-from .ax import Snapshot
 from .desktop import DesktopBackend
-from .manager import GUIManager, GUIStepCallback, GUITaskResult
-from .session import GUISessionData, GUISessionStore, GUIStepRecord
+from .manager import GUIManager
+from .session import GUISessionStore
 from .tool_adapter import (
-    GUI_TASK_DEFINITION,
     SCREENSHOT_BY_SUBAGENT_DEFINITION,
     SCREENSHOT_DEFINITION,
-    create_gui_task,
     create_screenshot,
     create_screenshot_adaptive,
     create_screenshot_by_subagent,
-    format_gui_result,
 )
-from .worker import GUIWorker, ScreenDescription, WorkerObservation
+from .worker import GUIWorker
 
 __all__ = [
-    "GUI_TASK_DEFINITION",
     "DesktopBackend",
     "GUIManager",
-    "GUIStepCallback",
-    "GUISessionData",
     "GUISessionStore",
-    "GUIStepRecord",
-    "GUITaskResult",
     "GUIWorker",
     "SCREENSHOT_BY_SUBAGENT_DEFINITION",
     "SCREENSHOT_DEFINITION",
-    "ScreenDescription",
-    "Snapshot",
-    "WorkerObservation",
-    "create_gui_task",
     "create_screenshot",
     "create_screenshot_adaptive",
     "create_screenshot_by_subagent",
-    "format_gui_result",
 ]

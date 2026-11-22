@@ -5,7 +5,7 @@ import json
 from lincy.agent.contact_map import ContactMap
 from lincy.agent.discord_history import DiscordHistoryStore
 from lincy.agent.turn_context import TurnContext
-from lincy.tools.builtin.discord_listen import DISCORD_LISTEN_DEFINITION, create_discord_listen
+from lincy.tools.builtin.discord_listen import create_discord_listen
 
 
 def _make_tool(tmp_path, allowlist_ids=frozenset()):
@@ -27,12 +27,6 @@ def _register(history, channel_id, alias, filter_mode, guild_id="g1"):
         source="auto_mention" if guild_id else "dm",
         review_interval_seconds=60,
     )
-
-
-def test_definition_has_no_permission_parameter():
-    assert DISCORD_LISTEN_DEFINITION.name == "discord_listen"
-    assert set(DISCORD_LISTEN_DEFINITION.parameters) == {"action", "filter", "to", "channel_id"}
-    assert DISCORD_LISTEN_DEFINITION.parameters["filter"].enum == ["all", "mention_only", "mute"]
 
 
 def test_list_shows_server_channels_only_sorted_by_alias(tmp_path):
@@ -110,6 +104,7 @@ def test_unknown_alias_hint_lists_server_channels_only(tmp_path):
 
     result = fn(action="set", filter="mute", to="#nowhere @ Guild")
 
+    assert result.startswith("Error:")
     assert "#abyss @ Guild" in result
     assert "Alice" not in result
 
@@ -137,16 +132,6 @@ def test_allowlist_marks_and_blocks_other_channels(tmp_path):
     assert "listen_channels" in fn(action="set", filter="all", channel_id="2")
     assert history.get_channel_entry("2")["filter"] == "mention_only"
     assert json.loads(fn(action="set", filter="mute", channel_id="1"))["filter"] == "mute"
-
-
-def test_set_rejects_unknown_alias_with_known_targets(tmp_path):
-    fn, history, _, _ = _make_tool(tmp_path)
-    _register(history, "1", "#abyss @ Guild", "all")
-
-    result = fn(action="set", filter="mute", to="#nowhere @ Guild")
-
-    assert result.startswith("Error:")
-    assert "#abyss @ Guild" in result
 
 
 def test_set_needs_a_target_outside_discord(tmp_path):

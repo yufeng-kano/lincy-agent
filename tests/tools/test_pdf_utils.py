@@ -32,13 +32,6 @@ class TestExtractPdfText:
         assert "## Page 2" in result
         assert "Page two content" in result
 
-    def test_specific_pages(self):
-        pdf = _make_pdf("Alpha", "Beta", "Gamma")
-        result = extract_pdf_text(pdf, pages=[0, 2])
-        assert "Alpha" in result
-        assert "Beta" not in result
-        assert "Gamma" in result
-
     def test_from_file_path(self, tmp_path):
         pdf = _make_pdf("From disk")
         path = tmp_path / "test.pdf"

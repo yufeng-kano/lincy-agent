@@ -37,20 +37,21 @@ def format_source_result(
 def normalize_batch_items(
     raw: list[dict[str, Any]] | str | None,
     field_name: str,
+    action: str,
     max_items: int,
 ) -> list[dict[str, Any]] | str:
-    """Decode and validate a bounded array of object items."""
+    """Decode and validate the bounded object array of a batch *action*."""
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
         except (json.JSONDecodeError, TypeError):
-            return f"Error: '{field_name}' must be an array"
+            return f"Error: '{field_name}' must be an array for {action}"
     if not isinstance(raw, list):
-        return f"Error: '{field_name}' must be an array"
+        return f"Error: '{field_name}' must be an array for {action}"
     if not raw:
         return f"Error: '{field_name}' must contain at least one item"
     if len(raw) > max_items:
         return f"Error: '{field_name}' supports at most {max_items} items"
     if not all(isinstance(item, dict) for item in raw):
-        return f"Error: each {field_name} item must be an object"
+        return f"Error: each {action} item must be an object"
     return raw

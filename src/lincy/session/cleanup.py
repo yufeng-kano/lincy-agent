@@ -2,10 +2,10 @@
 
 import logging
 import shutil
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from ..timezone_utils import now as tz_now
+from ..timezone_utils import get_tz, now as tz_now
 
 logger = logging.getLogger(__name__)
 
@@ -21,42 +21,23 @@ _DEBUG_DUMP_FILES = ("requests.jsonl",)
 
 
 def _parse_session_timestamp(name: str) -> datetime | None:
-    """Extract creation timestamp from a session ID / filename.
+    """Extract the creation timestamp from a session ID / filename.
 
-    The ID format has no timezone marker, so the parsed value is naive.
+    IDs are generated in the app timezone without a marker.
     """
     prefix = name[:_TIMESTAMP_PREFIX_LEN]
     try:
-        return datetime.strptime(prefix, _TIMESTAMP_FORMAT)
-    except (ValueError, IndexError):
+        parsed = datetime.strptime(prefix, _TIMESTAMP_FORMAT)
+    except ValueError:
         return None
-
-
-def _is_expired_session_timestamp(
-    session_ts_naive: datetime,
-    *,
-    cutoff_local: datetime,
-    app_tz: tzinfo,
-) -> bool:
-    """Return True only when both timestamp interpretations are expired.
-
-    Session IDs are ambiguous:
-    - New IDs are generated in app timezone.
-    - Legacy IDs were generated in UTC.
-
-    To avoid early deletion around retention boundaries, delete only when
-    both interpretations are older than ``cutoff_local``.
-    """
-    ts_as_local = session_ts_naive.replace(tzinfo=app_tz)
-    ts_as_legacy_utc = session_ts_naive.replace(tzinfo=timezone.utc).astimezone(app_tz)
-    return ts_as_local < cutoff_local and ts_as_legacy_utc < cutoff_local
+    return parsed.replace(tzinfo=get_tz())
 
 
 def cleanup_sessions(
     session_base_dir: Path,
-    retention_days: int = 30,
     *,
-    debug_retention_days: int | None = None,
+    retention_days: int,
+    debug_retention_days: int,
 ) -> int:
     """Remove expired sessions under session/brain/ and session/gui/.
 
@@ -65,15 +46,8 @@ def cleanup_sessions(
     entries (session directories, GUI files, dump files).
     """
     now_local = tz_now()
-    app_tz = now_local.tzinfo
-    if app_tz is None:
-        app_tz = timezone.utc
     cutoff = now_local - timedelta(days=retention_days)
-    debug_cutoff = (
-        now_local - timedelta(days=debug_retention_days)
-        if debug_retention_days is not None
-        else None
-    )
+    debug_cutoff = now_local - timedelta(days=debug_retention_days)
     deleted = 0
 
     # Brain sessions: each session is a directory
@@ -85,16 +59,14 @@ def cleanup_sessions(
             ts = _parse_session_timestamp(entry.name)
             if ts is None:
                 continue
-            if _is_expired_session_timestamp(ts, cutoff_local=cutoff, app_tz=app_tz):
+            if ts < cutoff:
                 try:
                     shutil.rmtree(entry)
                     deleted += 1
                 except OSError:
                     logger.warning("Failed to remove brain session: %s", entry)
                 continue
-            if debug_cutoff is not None and _is_expired_session_timestamp(
-                ts, cutoff_local=debug_cutoff, app_tz=app_tz
-            ):
+            if ts < debug_cutoff:
                 for name in _DEBUG_DUMP_FILES:
                     dump = entry / name
                     if not dump.is_file():
@@ -115,7 +87,7 @@ def cleanup_sessions(
             ts = _parse_session_timestamp(entry.name.split(".", 1)[0])
             if ts is None:
                 continue
-            if _is_expired_session_timestamp(ts, cutoff_local=cutoff, app_tz=app_tz):
+            if ts < cutoff:
                 try:
                     entry.unlink()
                     deleted += 1

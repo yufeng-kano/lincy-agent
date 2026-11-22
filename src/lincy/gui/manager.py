@@ -214,17 +214,6 @@ _SET_INPUT_SOURCE_DEF = ToolDefinition(
     required=["source_id"],
 )
 
-_WAIT_DEF = ToolDefinition(
-    name="wait",
-    description=(
-        "Wait 0.1-10 seconds for loading or transitions, then return fresh state."
-    ),
-    parameters={
-        "seconds": ToolParameter(type="number", description="Seconds to wait."),
-    },
-    required=["seconds"],
-)
-
 _DONE_DEF = ToolDefinition(
     name="done",
     description="Signal that the GUI task has been completed successfully.",
@@ -287,7 +276,6 @@ MANAGER_TOOLS = [
     _TYPE_TEXT_DEF,
     _PRESS_KEY_DEF,
     _SET_INPUT_SOURCE_DEF,
-    _WAIT_DEF,
     _DONE_DEF,
     _FAIL_DEF,
     _REPORT_PROBLEM_DEF,
@@ -331,7 +319,6 @@ class GUIManager:
         max_steps: int = _MAX_STEPS,
         on_step: GUIStepCallback | None = None,
         is_cancel_requested: Callable[[], bool] | None = None,
-        allow_wait_tool: bool = True,
         step_delay_min: float = 0.0,
         step_delay_max: float = 0.0,
         keep_full_states: int = 2,
@@ -352,10 +339,6 @@ class GUIManager:
         self._stale_text_max_chars = max(stale_text_max_chars, 200)
         self._repeat_limit = repeat_limit
         self._cache_control = cache_control
-        self._allow_wait = allow_wait_tool
-        self._tools = [
-            t for t in MANAGER_TOOLS if allow_wait_tool or t.name != "wait"
-        ]
 
     def execute_task(
         self,
@@ -436,7 +419,7 @@ class GUIManager:
                 self._raise_if_cancel_requested()
                 response = self.client.chat_with_tools(
                     advance_cache_breakpoint(messages),
-                    self._tools,
+                    MANAGER_TOOLS,
                 )
                 self._raise_if_cancel_requested()
                 if not response.has_tool_calls():
@@ -651,9 +634,6 @@ class GUIManager:
             return backend.press_key(str(args["key"]))
         if name == "set_input_source":
             return backend.set_input_source(str(args["source_id"]))
-        if name == "wait" and self._allow_wait:
-            self._sleep_with_cancel(min(max(float(args["seconds"]), 0.1), 10.0))
-            return backend.get_state()
         raise ValueError(f"unknown tool: {name}")
 
     def _check_terminal(self, tool_call: ToolCall) -> _LoopTermination | None:

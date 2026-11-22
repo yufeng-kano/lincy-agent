@@ -1,12 +1,10 @@
 """Tests for memory.backup -- periodic memory zip backup."""
 
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from lincy.timezone_utils import get_tz
 from pathlib import Path
 import zipfile
-
-import pytest
 
 from lincy.core.schema import MemoryBackupConfig
 from lincy.memory.backup import MemoryBackupManager, _parse_filename_timestamp
@@ -47,45 +45,21 @@ class TestParseFilenameTimestamp:
         assert _parse_filename_timestamp("a.zip") is None
 
 
-# -- MemoryBackupManager.check_and_backup --------------------------------------
+# -- MemoryBackupManager.backup ------------------------------------------------
 
-class TestCheckAndBackup:
-    def test_creates_backup_on_first_call(self, tmp_path):
+class TestBackup:
+    def test_creates_backup(self, tmp_path):
         ws = _make_workspace(tmp_path)
         mgr = MemoryBackupManager(ws, MemoryBackupConfig())
-        result = mgr.check_and_backup()
+        result = mgr.backup()
         assert result is not None
         assert result.exists()
         assert result.suffix == ".zip"
 
-    def test_skips_when_interval_not_elapsed(self, tmp_path):
-        ws = _make_workspace(tmp_path)
-        mgr = MemoryBackupManager(ws, MemoryBackupConfig(interval_minutes=60))
-        first = mgr.check_and_backup()
-        assert first is not None
-        second = mgr.check_and_backup()
-        assert second is None
-
-    def test_creates_again_after_interval(self, tmp_path):
-        ws = _make_workspace(tmp_path)
-        mgr = MemoryBackupManager(ws, MemoryBackupConfig(interval_minutes=1))
-        first = mgr.check_and_backup()
-        assert first is not None
-        # Simulate time passing
-        from lincy.timezone_utils import now as tz_now
-        mgr._last_backup = tz_now() - timedelta(minutes=2)
-        second = mgr.check_and_backup()
-        assert second is not None
-        # Both are valid zip files in the backup dir
-        assert second.exists()
-        backup_dir = ws / "backups" / "memory"
-        zips = list(backup_dir.glob("*.zip"))
-        assert len(zips) >= 1
-
     def test_returns_none_when_no_memory_dir(self, tmp_path):
         # No memory/ directory
         mgr = MemoryBackupManager(tmp_path, MemoryBackupConfig())
-        assert mgr.check_and_backup() is None
+        assert mgr.backup() is None
 
 
 # -- MemoryBackupManager._create_backup ----------------------------------------
@@ -162,25 +136,3 @@ class TestCleanupExpired:
         assert deleted == 0
         assert (backup_dir / "notes.txt").exists()
 
-
-# -- Config integration --------------------------------------------------------
-
-class TestConfig:
-    def test_default_values(self):
-        cfg = MemoryBackupConfig()
-        assert cfg.enabled is True
-        assert cfg.interval_minutes == 30
-        assert cfg.retention_minutes == 1440
-
-    def test_disabled(self):
-        cfg = MemoryBackupConfig(enabled=False)
-        assert cfg.enabled is False
-
-    def test_custom_values(self):
-        cfg = MemoryBackupConfig(interval_minutes=5, retention_minutes=60)
-        assert cfg.interval_minutes == 5
-        assert cfg.retention_minutes == 60
-
-    def test_rejects_zero_interval(self):
-        with pytest.raises(Exception):
-            MemoryBackupConfig(interval_minutes=0)

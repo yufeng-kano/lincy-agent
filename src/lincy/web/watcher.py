@@ -34,7 +34,7 @@ async def watch_sessions(
     broadcast: Callable[[dict], Awaitable[None]],
     stop_event: asyncio.Event,
     *,
-    soft_limit: int = 128_000,
+    soft_limit: int,
 ) -> None:
     """Watch session directory for JSONL changes; refresh cache and broadcast."""
     if not sessions_dir.exists():

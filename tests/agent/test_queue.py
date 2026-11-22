@@ -3,6 +3,8 @@
 import json
 from datetime import datetime, timezone
 
+import pytest
+
 from lincy.agent.queue import PersistentPriorityQueue, _serialize, _deserialize
 from lincy.agent.schema import InboundMessage, ShutdownSentinel
 
@@ -251,6 +253,20 @@ class TestReadyInboundForConversation:
 
         assert not q.has_ready_pending_inbound(scope_id="discord:dm:1", channel="discord")
         assert not q.has_ready_pending_inbound(scope_id=None, channel="system")
+
+    @pytest.mark.parametrize("channel", ["worker", "shell_task"])
+    def test_background_task_results_never_count(self, tmp_path, channel):
+        # These turns have no scope, so without the channel exclusion a second
+        # task's result would preempt the turn handling the first one.
+        q = PersistentPriorityQueue(tmp_path / "q")
+        q.put(InboundMessage(
+            channel=channel, content="result", priority=0, sender="system",
+        ))
+
+        assert not q.has_ready_pending_inbound(scope_id=None, channel=channel)
+        assert q.take_ready_pending_inbound(scope_id=None, channel=channel) == []
+        # Still delivered as an ordinary queue item on the next cycle.
+        assert q.pending_count() == 1
 
     def test_take_moves_matching_messages_to_active_in_order(self, tmp_path):
         q = PersistentPriorityQueue(tmp_path / "q")

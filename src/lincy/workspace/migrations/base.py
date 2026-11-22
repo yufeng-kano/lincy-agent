@@ -18,7 +18,3 @@ class Migration(ABC):
             kernel_dir: Live workspace kernel directory.
             templates_dir: Package templates/kernel directory.
         """
-
-    @property
-    def name(self) -> str:
-        return self.__class__.__name__

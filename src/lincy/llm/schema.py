@@ -132,7 +132,8 @@ class Message(BaseModel):
     content: str | list[ContentPart] | None = None
     reasoning_content: str | None = None  # Plain text for display
     reasoning_details: list[dict[str, Any]] | None = None  # Structured round-trip
-    # Failover candidate that minted reasoning_details; None = unknown (legacy).
+    # Failover candidate that minted reasoning_details; None when no failover
+    # chain stamped it.
     reasoning_origin: str | None = None
     tool_calls: list[ToolCall] | None = None  # For assistant messages with tool calls
     tool_call_id: str | None = None  # For tool result messages
@@ -188,7 +189,6 @@ class OpenAIMessagePayload(BaseModel):
     role: str
     content: str | list[dict[str, Any]] | None = None
     reasoning: str | None = None  # Plain string fallback
-    reasoning_content: str | None = None  # DeepSeek thinking round-trip
     reasoning_details: list[dict[str, Any]] | None = None  # Structured round-trip
     tool_calls: list[OpenAIToolCall] | None = None
     tool_call_id: str | None = None
@@ -210,8 +210,8 @@ class OpenAIResponseMessage(BaseModel):
     content: str | None = None
     reasoning_content: str | None = Field(
         default=None,
-        # OpenRouter Gemini returns "reasoning", DeepSeek/Qwen use "reasoning_content",
-        # some proxies use "reasoning_text".
+        # OpenRouter Gemini returns "reasoning", Qwen-style backends use
+        # "reasoning_content", some proxies use "reasoning_text".
         validation_alias=AliasChoices(
             "reasoning_content", "reasoning", "reasoning_text"
         ),
@@ -385,117 +385,3 @@ class AnthropicResponse(BaseModel):
     stop_reason: str | None = None
     usage: AnthropicUsage | None = None
 
-
-# === Gemini ===
-class GeminiFunctionDeclaration(BaseModel):
-    name: str
-    description: str
-    parameters: dict[str, Any]
-
-
-class GeminiToolConfig(BaseModel):
-    function_declarations: list[GeminiFunctionDeclaration] = Field(
-        validation_alias=AliasChoices(
-            "function_declarations",
-            "functionDeclarations",
-        ),
-        serialization_alias="functionDeclarations",
-    )
-
-
-class GeminiFunctionCall(BaseModel):
-    name: str
-    args: dict[str, Any] = Field(default_factory=dict)
-
-
-class GeminiFunctionResponse(BaseModel):
-    name: str
-    response: dict[str, Any]
-
-
-class GeminiInlineData(BaseModel):
-    """Inline binary data for Gemini multimodal requests."""
-
-    mime_type: str = Field(
-        validation_alias=AliasChoices("mime_type", "mimeType"),
-        serialization_alias="mimeType",
-    )
-    data: str  # base64-encoded
-
-
-class GeminiPart(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    text: str | None = None
-    inline_data: GeminiInlineData | None = Field(
-        default=None,
-        validation_alias=AliasChoices("inline_data", "inlineData"),
-        serialization_alias="inlineData",
-    )
-    function_call: GeminiFunctionCall | None = Field(
-        default=None,
-        validation_alias=AliasChoices("function_call", "functionCall"),
-        serialization_alias="functionCall",
-    )
-    function_response: GeminiFunctionResponse | None = Field(
-        default=None,
-        validation_alias=AliasChoices("function_response", "functionResponse"),
-        serialization_alias="functionResponse",
-    )
-    thought_signature: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("thought_signature", "thoughtSignature"),
-        serialization_alias="thoughtSignature",
-    )
-
-
-class GeminiContent(BaseModel):
-    role: str | None = None
-    parts: list[GeminiPart] = Field(default_factory=list)
-
-
-class GeminiSystemInstruction(BaseModel):
-    parts: list[GeminiPart] = Field(default_factory=list)
-
-
-class GeminiCandidate(BaseModel):
-    content: GeminiContent = Field(default_factory=GeminiContent)
-    finish_reason: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("finish_reason", "finishReason"),
-        serialization_alias="finishReason",
-    )
-    finish_message: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("finish_message", "finishMessage"),
-        serialization_alias="finishMessage",
-    )
-
-
-class GeminiUsageMetadata(BaseModel):
-    prompt_token_count: int | None = Field(
-        default=None,
-        validation_alias=AliasChoices("prompt_token_count", "promptTokenCount"),
-        serialization_alias="promptTokenCount",
-    )
-    candidates_token_count: int | None = Field(
-        default=None,
-        validation_alias=AliasChoices("candidates_token_count", "candidatesTokenCount"),
-        serialization_alias="candidatesTokenCount",
-    )
-    total_token_count: int | None = Field(
-        default=None,
-        validation_alias=AliasChoices("total_token_count", "totalTokenCount"),
-        serialization_alias="totalTokenCount",
-    )
-
-    model_config = ConfigDict(extra="ignore")
-
-
-class GeminiResponse(BaseModel):
-    candidates: list[GeminiCandidate]
-    usage_metadata: GeminiUsageMetadata | None = Field(
-        default=None,
-        validation_alias=AliasChoices("usage_metadata", "usageMetadata"),
-        serialization_alias="usageMetadata",
-    )

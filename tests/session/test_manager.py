@@ -51,7 +51,6 @@ class TestCreate:
         assert meta.user_id == "bob"
         assert meta.display_name == "Bob"
         assert meta.status == "active"
-        assert meta.message_count == 0
 
     def test_sets_current_session(self, mgr: SessionManager):
         sid = mgr.create("alice", "Alice")
@@ -84,18 +83,6 @@ class TestAppendAndLoad:
         entries = mgr.load(sid)
         assert len(entries) == 3
         assert [e.role for e in entries] == ["user", "assistant", "user"]
-
-    def test_updates_message_count(self, mgr: SessionManager, sessions_dir: Path):
-        sid = mgr.create("alice", "Alice")
-        mgr.append_message(_entry(Message(role="user", content="one")))
-        mgr.append_message(_entry(Message(role="assistant", content="two")))
-
-        from lincy.session.schema import SessionMetadata
-
-        meta = SessionMetadata.model_validate_json(
-            (sessions_dir / sid / "meta.json").read_text()
-        )
-        assert meta.message_count == 2
 
     def test_tool_call_message_roundtrip(self, mgr: SessionManager):
         sid = mgr.create("alice", "Alice")
@@ -150,6 +137,18 @@ class TestFinalize:
             (sessions_dir / sid / "meta.json").read_text()
         )
         assert meta.status == "exited"
+
+    def test_manual_compact_session_stays_listed(self, mgr: SessionManager):
+        # run_manual_compact finalizes the old session as "compacted" and
+        # starts a new one; the old one must still load for resume and the
+        # dashboard.
+        old = mgr.create("alice", "Alice")
+        mgr.finalize("compacted")
+        new = mgr.create("alice", "Alice")
+
+        listed = {meta.session_id: meta.status for meta in mgr.list_recent("alice")}
+
+        assert listed == {old: "compacted", new: "active"}
 
 
 class TestListRecent:
@@ -288,7 +287,7 @@ class TestDebugArtifacts:
             turn_metadata=None,
         )
         mgr.record_compaction(
-            source="codex_remote",
+            source="compactor",
             trigger="soft_limit",
             removed_messages=7,
             fallback=False,
@@ -310,7 +309,7 @@ class TestDebugArtifacts:
         turn = SessionTurnRecord.model_validate_json(
             turn_path.read_text(encoding="utf-8").strip().splitlines()[-1]
         )
-        assert turn.compaction_source == "codex_remote"
+        assert turn.compaction_source == "compactor"
         assert turn.compaction_trigger == "soft_limit"
         assert turn.compacted_messages_removed == 7
         assert turn.compaction_fallback is False
@@ -323,7 +322,7 @@ class TestDebugArtifacts:
         ]
         compaction_event = next(event for event in events if event["kind"] == "compaction")
         assert compaction_event["data"] == {
-            "source": "codex_remote",
+            "source": "compactor",
             "trigger": "soft_limit",
             "removed_messages": 7,
             "fallback": False,
@@ -459,9 +458,9 @@ class TestDebugArtifacts:
             response=LLMResponse(content="ok", tool_calls=[]),
             latency_ms=120,
             served=ServedCandidate(
-                provider="heyroute",
-                model="deepseek-v3",
-                label="heyroute:deepseek-v3",
+                provider="anthropic",
+                model="claude-opus-5",
+                label="anthropic:claude-opus-5",
                 index=1,
             ),
         )
@@ -473,8 +472,8 @@ class TestDebugArtifacts:
         # The intended profile stays untouched; the served fields are additive.
         assert response.provider == "kano_proxy"
         assert response.model == "brain-agent"
-        assert response.served_provider == "heyroute"
-        assert response.served_model == "deepseek-v3"
+        assert response.served_provider == "anthropic"
+        assert response.served_model == "claude-opus-5"
         assert response.served_candidate_index == 1
 
         event_path = sessions_dir / sid / "events.jsonl"
@@ -484,7 +483,7 @@ class TestDebugArtifacts:
             if line.strip()
         ]
         response_event = next(e for e in events if e["kind"] == "llm_response")
-        assert response_event["data"]["served_provider"] == "heyroute"
+        assert response_event["data"]["served_provider"] == "anthropic"
         assert response_event["data"]["served_candidate_index"] == 1
 
     def test_text_response_record_keeps_reported_usage_out_of_the_turn(
@@ -573,3 +572,23 @@ class TestDebugArtifacts:
         assert response.served_provider is None
         assert response.served_model is None
         assert response.served_candidate_index is None
+
+
+def test_meta_written_by_older_code_still_lists(tmp_path: Path):
+    # Older meta.json files carry message_count (dropped from the model) and
+    # the no-longer-written "exited" status; they stay within retention.
+    session_dir = tmp_path / "20261101_120000_abcdef"
+    session_dir.mkdir()
+    (session_dir / "meta.json").write_text(json.dumps(dict(
+        session_id="20261101_120000_abcdef",
+        user_id="alice",
+        display_name="Alice",
+        created_at="2026-11-01T12:00:00+08:00",
+        updated_at="2026-11-01T12:30:00+08:00",
+        status="exited",
+        message_count=42,
+    )))
+
+    listed = SessionManager(tmp_path).list_recent("alice")
+
+    assert [(meta.session_id, meta.status) for meta in listed] == [("20261101_120000_abcdef", "exited")]

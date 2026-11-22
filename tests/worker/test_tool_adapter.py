@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 
 from lincy.worker.runner import WorkerResult
 from lincy.worker.tool_adapter import (
-    WORKER_TOOL_DEFINITION,
     WorkerCounter,
     create_worker_tool,
     format_worker_result,
@@ -67,20 +66,6 @@ class FakeErrorRunner:
 
     def run(self, prompt: str, **kwargs) -> WorkerResult:
         raise RuntimeError("LLM unavailable")
-
-
-class TestWorkerToolDefinition:
-    def test_name_and_params(self):
-        assert WORKER_TOOL_DEFINITION.name == "worker"
-        assert "prompt" in WORKER_TOOL_DEFINITION.parameters
-        assert "description" in WORKER_TOOL_DEFINITION.parameters
-        assert "context_files" in WORKER_TOOL_DEFINITION.parameters
-        assert "max_turns" in WORKER_TOOL_DEFINITION.parameters
-        assert WORKER_TOOL_DEFINITION.required == ["prompt", "description"]
-
-    def test_description_documents_async_protocol(self):
-        assert "[WORKER DISPATCHED]" in WORKER_TOOL_DEFINITION.description
-        assert "[worker, from system]" in WORKER_TOOL_DEFINITION.description
 
 
 class TestFormatWorkerResult:
@@ -218,6 +203,14 @@ class TestAsyncDispatch:
         assert "Error" in output
         mock_queue.put.assert_not_called()
 
+    def test_default_description(self):
+        runner = FakeRunner(_ok_result())
+        mock_queue = MagicMock()
+        fn = self._make_tool(runner, mock_queue)
+        output = fn(prompt="Do the thing")
+        assert "(worker task)" in output
+        assert _wait_until(lambda: mock_queue.put.called)
+
     def test_labels_increment_per_dispatch(self):
         runner = FakeRunner(_ok_result())
         mock_queue = MagicMock()
@@ -226,25 +219,6 @@ class TestAsyncDispatch:
         second = fn(prompt="B", description="two")
         assert "worker-1" in first
         assert "worker-2" in second
-
-
-class TestSyncFallback:
-    def test_runs_synchronously_without_queue(self):
-        runner = FakeRunner(_ok_result())
-        fn = create_worker_tool(
-            runner, Path("/tmp/agent-os"), WorkerCounter(), queue=None
-        )
-        output = fn(prompt="Do the thing", description="demo task")
-        assert "[WORKER SUCCESS]" in output
-        assert "[WORKER DISPATCHED]" not in output
-
-    def test_default_description(self):
-        runner = FakeRunner(_ok_result())
-        fn = create_worker_tool(
-            runner, Path("/tmp/agent-os"), WorkerCounter(), queue=None
-        )
-        output = fn(prompt="Do the thing")
-        assert "worker task" in output
 
 
 class FakeControlledRunner:
@@ -312,18 +286,6 @@ class TestWorkerControlTools:
         assert _wait_until(lambda: queue.put.called)
         assert _wait_until(lambda: cancel(worker=label).startswith("Error"))
         assert append(worker=label, message="late").startswith("Error: no running worker")
-
-    def test_definitions(self):
-        from lincy.worker.tool_adapter import (
-            WORKER_APPEND_DEFINITION,
-            WORKER_CANCEL_DEFINITION,
-        )
-
-        assert WORKER_CANCEL_DEFINITION.name == "worker_cancel"
-        assert WORKER_CANCEL_DEFINITION.required == ["worker"]
-        assert WORKER_APPEND_DEFINITION.name == "worker_append"
-        assert WORKER_APPEND_DEFINITION.required == ["worker", "message"]
-        assert "worker_append" in WORKER_TOOL_DEFINITION.description
 
 
 def test_format_cancelled_includes_action_log():

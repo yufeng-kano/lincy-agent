@@ -161,30 +161,12 @@ class MemoryEditor:
         applied: list[AppliedItem] = []
         errors: list[ErrorItem] = []
         all_warnings: list[WarningItem] = []
-        for index, req in enumerate(batch.requests):
-            outcome = indexed_outcomes.get(index)
-            if outcome is None:
-                errors.append(
-                    ErrorItem(
-                        request_id=req.request_id,
-                        code="internal_error",
-                        detail="missing_request_outcome",
-                    )
-                )
-                continue
+        for index in range(len(batch.requests)):
+            outcome = indexed_outcomes[index]
             if outcome.applied is not None:
                 applied.append(outcome.applied)
-                continue
-            if outcome.error is not None:
+            elif outcome.error is not None:
                 errors.append(outcome.error)
-                continue
-            errors.append(
-                ErrorItem(
-                    request_id=req.request_id,
-                    code="internal_error",
-                    detail="invalid_request_outcome",
-                )
-            )
 
         # Post-batch warnings: check applied targets for file health
         warned_paths: set[str] = set()
@@ -199,18 +181,15 @@ class MemoryEditor:
                 )
             except ValueError:
                 continue
-            # Find what operations were planned for this target
-            target_reqs = requests_by_target.get(target, [])
-            had_append = any(req.request.instruction for req in target_reqs)
-            if had_append:
-                ws = _check_file_warnings(
+            all_warnings.extend(
+                _check_file_warnings(
                     target,
                     item.path,
                     self.warnings_config,
                     agent_os_dir=base_dir,
                 )
-                all_warnings.extend(ws)
-                warned_paths.add(item.path)
+            )
+            warned_paths.add(item.path)
 
         _sync_people_registry_after_batch(
             applied=applied,
@@ -307,13 +286,6 @@ class MemoryEditor:
         base_dir: Path,
     ) -> AppliedItem | ErrorItem:
         """Apply one request end-to-end with request-level rollback on failure."""
-        if target.exists() and not target.is_file():
-            return ErrorItem(
-                request_id=req.request_id,
-                code="not_a_file",
-                detail=str(target),
-            )
-
         file_exists = target.exists()
         file_content = target.read_text(encoding="utf-8") if file_exists else ""
         plan = self.planner.plan(
@@ -338,7 +310,7 @@ class MemoryEditor:
                 path=req.target_path,
             )
 
-        if _is_state_file_path(req.target_path):
+        if str(req.target_path).strip().replace("\\", "/") == _TEMP_MEMORY_REL_PATH:
             rejected = _check_state_file_operations(plan.operations)
             if rejected is not None:
                 return ErrorItem(
@@ -347,7 +319,14 @@ class MemoryEditor:
                     detail=rejected,
                 )
             if file_exists and file_content.strip():
-                _snapshot_state_file_before_rewrite(base_dir)
+                # The state file only describes "now", so the last version
+                # written on a day is that day's record. The 03:00 maintenance
+                # snapshot alone would miss it whenever the brain rewrites the
+                # file between midnight and 03:00.
+                try:
+                    snapshot_stale_state_file(base_dir)
+                except Exception:
+                    logger.warning("State file pre-rewrite snapshot failed", exc_info=True)
 
         request_changed = False
         failed_outcome = None
@@ -486,10 +465,6 @@ def _validate_target_file_after_apply(
     return None
 
 
-def _is_state_file_path(rel_path: str) -> bool:
-    return str(rel_path).strip().replace("\\", "/") == _TEMP_MEMORY_REL_PATH
-
-
 def _check_state_file_operations(operations) -> str | None:
     for operation in operations:
         if operation.kind not in _STATE_FILE_ALLOWED_OPERATIONS:
@@ -498,19 +473,6 @@ def _check_state_file_operations(operations) -> str | None:
                 f"replace_block, not {operation.kind}"
             )
     return None
-
-
-def _snapshot_state_file_before_rewrite(agent_os_dir: Path) -> None:
-    """Archive the last state of an earlier day before the first rewrite of a new day.
-
-    The state file only describes "now", so the last version written on a
-    day is that day's record. The 03:00 maintenance snapshot alone would miss
-    it whenever the brain rewrites the file between midnight and 03:00.
-    """
-    try:
-        snapshot_stale_state_file(agent_os_dir)
-    except Exception:
-        logger.warning("State file pre-rewrite snapshot failed", exc_info=True)
 
 
 def _validate_state_file(target: Path, *, max_chars: int) -> ApplyOutcome | None:
@@ -760,7 +722,7 @@ def _check_file_warnings(
     rel_path: str,
     config: MemoryEditWarningsConfig,
     *,
-    agent_os_dir: Path | None = None,
+    agent_os_dir: Path,
 ) -> list[WarningItem]:
     """Check file state and return non-blocking warnings."""
     if not target.is_file() or _matches_warning_patterns(
@@ -775,13 +737,12 @@ def _check_file_warnings(
     chars = len(content)
 
     if chars > budget:
-        if agent_os_dir is not None:
-            _upsert_curation_queue(
-                agent_os_dir=agent_os_dir,
-                rel_path=rel_path,
-                chars=chars,
-                budget=budget,
-            )
+        _upsert_curation_queue(
+            agent_os_dir=agent_os_dir,
+            rel_path=rel_path,
+            chars=chars,
+            budget=budget,
+        )
         warnings.append(
             WarningItem(
                 path=rel_path,

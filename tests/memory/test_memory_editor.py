@@ -1120,7 +1120,7 @@ def test_create_in_new_subdir_propagates_to_grandparent_index(tmp_path: Path):
 def test_create_people_file_upserts_people_registry(tmp_path: Path):
     people_root = tmp_path / "memory" / "people"
     people_root.mkdir(parents=True)
-    save_people_index(people_root / "index.md", entries=[], legacy=None)
+    save_people_index(people_root / "index.md", entries=[])
 
     request = MemoryEditRequest(
         request_id="r1",
@@ -1144,8 +1144,7 @@ def test_create_people_file_upserts_people_registry(tmp_path: Path):
     )
 
     assert result.status == "ok"
-    entries, legacy = load_people_index(people_root / "index.md")
-    assert legacy is None
+    entries = load_people_index(people_root / "index.md")
     alice = next(e for e in entries if e.user_id == "alice")
     assert alice.display_name == "Alice"
     assert alice.last_seen == "2026-02-24"
@@ -1165,7 +1164,6 @@ def test_delete_last_people_file_removes_people_registry_row(tmp_path: Path):
                 user_id="someone", display_name="Someone", last_seen="2026-02-24"
             )
         ],
-        legacy=None,
     )
 
     request = MemoryEditRequest(
@@ -1188,7 +1186,7 @@ def test_delete_last_people_file_removes_people_registry_row(tmp_path: Path):
     )
 
     assert result.status == "ok"
-    entries, _legacy = load_people_index(tmp_path / "memory" / "people" / "index.md")
+    entries = load_people_index(tmp_path / "memory" / "people" / "index.md")
     assert all(e.user_id != "someone" for e in entries)
 
 
@@ -1416,67 +1414,6 @@ def test_warnings_possible_duplicates(tmp_path: Path):
     )
 
     assert any(w.code == "possible_duplicates" for w in result.warnings)
-
-
-def test_warnings_not_triggered_on_overwrite(tmp_path: Path):
-    """Overwrite operations should not trigger file health warnings."""
-    target = tmp_path / "memory" / "agent" / "recent.md"
-    target.parent.mkdir(parents=True)
-    lines = ["- line %d\n" % i for i in range(80)]
-    target.write_text("".join(lines), encoding="utf-8")
-
-    request = MemoryEditRequest(
-        request_id="r1",
-        target_path="memory/agent/recent.md",
-        instruction="restructure",
-    )
-    plan = MemoryEditPlan(
-        status="ok",
-        operations=[
-            MemoryEditOperation(
-                kind="overwrite", payload_text="# Cleaned\n- only one line\n"
-            )
-        ],
-    )
-    batch = MemoryEditBatch(
-        as_of="2026-02-22T12:00:00+08:00", turn_id="t1", requests=[request]
-    )
-    editor = MemoryEditor(
-        commit_log=SessionCommitLog(), planner=_StaticPlanner({"r1": plan})
-    )
-    result = editor.apply_batch(
-        batch, allowed_paths=_allowed(tmp_path), base_dir=tmp_path
-    )
-
-    assert result.warnings == []
-
-
-def test_result_has_warnings_field(tmp_path: Path):
-    """MemoryEditResult always has a warnings field (even if empty)."""
-    target = tmp_path / "memory" / "agent" / "recent.md"
-    target.parent.mkdir(parents=True)
-    target.write_text("# short file\n", encoding="utf-8")
-
-    request = MemoryEditRequest(
-        request_id="r1",
-        target_path="memory/agent/recent.md",
-        instruction="append",
-    )
-    plan = MemoryEditPlan(
-        status="ok",
-        operations=[MemoryEditOperation(kind="append_entry", payload_text="- entry\n")],
-    )
-    batch = MemoryEditBatch(
-        as_of="2026-02-22T12:00:00+08:00", turn_id="t1", requests=[request]
-    )
-    editor = MemoryEditor(
-        commit_log=SessionCommitLog(), planner=_StaticPlanner({"r1": plan})
-    )
-    result = editor.apply_batch(
-        batch, allowed_paths=_allowed(tmp_path), base_dir=tmp_path
-    )
-
-    assert isinstance(result.warnings, list)
 
 
 # --- long-term 核心價值 structure guard tests ---

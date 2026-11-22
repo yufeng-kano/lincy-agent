@@ -36,7 +36,6 @@ class DesktopBackend:
         screenshot_quality: int,
         max_tree_nodes: int,
         text_limit: int,
-        set_marks: bool,
         default_input_source: str,
         settle_seconds: float,
     ) -> None:
@@ -44,7 +43,6 @@ class DesktopBackend:
         self._screenshot_quality = screenshot_quality
         self._max_tree_nodes = max_tree_nodes
         self._text_limit = text_limit
-        self._set_marks = set_marks
         self.default_input_source = default_input_source
         self._settle_seconds = settle_seconds
         self._next_snapshot_id = 1
@@ -60,17 +58,9 @@ class DesktopBackend:
             previous_window=self._window,
         )
         self._next_snapshot_id += 1
-        if self._set_marks:
-            # Marks are drawn at 1 pixel = 1 point, then downscaled.
-            shot = capture.take_screenshot(quality=self._screenshot_quality)
-            shot = ax.draw_marks(
-                shot, snapshot.elements,
-                max_width=self._screenshot_max_width, quality=self._screenshot_quality,
-            )
-        else:
-            shot = capture.take_screenshot(
-                max_width=self._screenshot_max_width, quality=self._screenshot_quality,
-            )
+        shot = capture.take_screenshot(
+            max_width=self._screenshot_max_width, quality=self._screenshot_quality,
+        )
         snapshot.screenshot = shot
         if shot.width:
             snapshot.screenshot_scale = round(shot.width / self._screen_size()[0], 3)

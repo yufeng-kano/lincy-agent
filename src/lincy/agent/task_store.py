@@ -33,14 +33,13 @@ class Task:
     id: str
     title: str
     description: str | None
-    status: str  # "pending" | "completed" | "cancelled"
+    status: str  # "pending" | "completed"
     due: datetime | None
     recurrence: str | None
     source_app: str | None
     source_id: str | None
     source_label: str | None
     created_at: datetime
-    completed_at: datetime | None
 
 
 def _parse_time(s: str) -> time:
@@ -208,7 +207,6 @@ class TaskStore:
             source_id=source_id,
             source_label=source_label,
             created_at=tz_now(),
-            completed_at=None,
         )
         self._tasks[task_id] = task
         self._save()
@@ -235,7 +233,6 @@ class TaskStore:
             raise KeyError(f"Task not found: {task_id}")
 
         now = tz_now()
-        task.completed_at = now
         next_due: datetime | None = None
 
         if task.recurrence:
@@ -271,8 +268,14 @@ class TaskStore:
 
     # -- Display ------------------------------------------------------------
 
-    def format_task_list(self, tasks: list[Task]) -> str:
-        """Format tasks for display in heartbeat or tool output."""
+    def format_task_list(self, tasks: list[Task], *, with_description: bool = False) -> str:
+        """Format tasks for display in heartbeat or tool output.
+
+        Descriptions are left out of the heartbeat block: it is appended to
+        every heartbeat turn and stays in context, so only the on-demand
+        ``list`` action asks for them, and only for pending tasks (completed
+        ones pile up and their descriptions are no longer actionable).
+        """
         if not tasks:
             return "No tasks."
         lines: list[str] = []
@@ -280,7 +283,7 @@ class TaskStore:
             parts = [f"[{t.id}] {t.title}"]
             if t.status != "pending":
                 parts.append(f"[{t.status}]")
-            source = _format_task_source(t)
+            source = format_source_tag(t.source_app, t.source_label)
             if source:
                 parts.append(f"[src {source}]")
             if t.recurrence:
@@ -291,6 +294,8 @@ class TaskStore:
             elif t.due and t.status == "pending":
                 parts.append(f"({_format_due_relative(t.due)})")
             lines.append("- " + " ".join(parts))
+            if with_description and t.description and t.status == "pending":
+                lines.extend(f"  {line}" for line in t.description.splitlines())
         return "\n".join(lines)
 
     # -- Persistence --------------------------------------------------------
@@ -312,7 +317,6 @@ class TaskStore:
                     source_id=item.get("source_id"),
                     source_label=item.get("source_label"),
                     created_at=parse_datetime(item.get("created_at"), tz) or tz_now(),
-                    completed_at=parse_datetime(item.get("completed_at"), tz),
                 )
                 self._tasks[task.id] = task
             logger.info("Loaded %d tasks from %s", len(self._tasks), self._path)
@@ -332,11 +336,7 @@ class TaskStore:
 
 def _task_to_dict(task: Task) -> dict[str, Any]:
     d = asdict(task)
-    for key in ("due", "created_at", "completed_at"):
+    for key in ("due", "created_at"):
         if d[key] is not None:
             d[key] = d[key].isoformat()
     return d
-
-
-def _format_task_source(task: Task) -> str | None:
-    return format_source_tag(task.source_app, task.source_label)

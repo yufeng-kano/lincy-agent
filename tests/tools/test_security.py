@@ -1,5 +1,7 @@
 """Tests for path security utilities."""
 
+import pytest
+
 from pathlib import Path
 
 
@@ -90,3 +92,31 @@ class TestIsPathAllowed:
 
         # Denied path still fails
         assert is_path_allowed(str(denied / "f.txt"), [str(allowed1), str(allowed2)], base) is False
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo x >> memory/agent/long-term.md",
+        "echo x > ./memory/agent/long-term.md",
+        # cwd moved to the workspace's parent directory
+        "cd ~ && echo x >> .agent/memory/agent/long-term.md",
+        "echo x | tee -a .agent/memory/agent/long-term.md",
+        "sed -i '' 's/a/b/' memory/people/index.md",
+        "rm memory/agent/temp-memory.md",
+    ],
+)
+def test_memory_write_guard_catches_relative_forms(tmp_path, command):
+    from lincy.tools.security import is_memory_write_shell_command
+
+    assert is_memory_write_shell_command(command, agent_os_dir=tmp_path / ".agent")
+
+
+def test_memory_write_guard_catches_the_absolute_path_and_spares_other_writes(tmp_path):
+    from lincy.tools.security import is_memory_write_shell_command
+
+    workspace = tmp_path / ".agent"
+    absolute = (workspace / "memory").resolve()
+    assert is_memory_write_shell_command(f"echo x >> {absolute}/a.md", agent_os_dir=workspace)
+    assert not is_memory_write_shell_command("echo x >> artifacts/out.md", agent_os_dir=workspace)
+    assert not is_memory_write_shell_command("cat memory/agent/long-term.md", agent_os_dir=workspace)

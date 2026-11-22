@@ -21,7 +21,6 @@ _UTC_SPEC_RE = re.compile(
 # ------------------------------------------------------------------
 
 _app_tz: tzinfo | None = None
-_app_spec: str | None = None
 
 
 def configure(spec: str) -> None:
@@ -29,9 +28,8 @@ def configure(spec: str) -> None:
 
     Must be called exactly once before any call to ``now()`` / ``get_tz()``.
     """
-    global _app_tz, _app_spec
+    global _app_tz
     _app_tz = parse_timezone_spec(spec)
-    _app_spec = spec
 
 
 def configure_runtime_timezone(spec: str) -> str:
@@ -47,15 +45,6 @@ def get_tz() -> tzinfo:
             "timezone not configured; call timezone_utils.configure() at startup"
         )
     return _app_tz
-
-
-def get_spec() -> str:
-    """Return the raw timezone spec string (e.g. 'UTC+8')."""
-    if _app_spec is None:
-        raise RuntimeError(
-            "timezone not configured; call timezone_utils.configure() at startup"
-        )
-    return _app_spec
 
 
 def now() -> datetime:
@@ -174,14 +163,3 @@ def apply_process_timezone(spec: str) -> str:
     if tzset is not None:
         tzset()
     return tz_env
-
-
-def format_in_timezone(dt: datetime, timezone_spec: str, fmt: str) -> str:
-    """Format a datetime in the configured timezone.
-
-    Naive datetimes are treated as UTC to keep behavior deterministic.
-    """
-    tz = parse_timezone_spec(timezone_spec)
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(tz).strftime(fmt)

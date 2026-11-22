@@ -34,7 +34,7 @@ async function responseJsonOrError(res: Response) {
   return data
 }
 
-export interface ContextItem {
+interface ContextItem {
   key: string
   label: string
   tokens: number
@@ -51,19 +51,15 @@ export interface ContextCompositionAvailable {
   available: true
   session_id: string
   turn_id: string | null
-  request_id: string
   request_ts: string
   round: number | null
-  reported_prompt_tokens: number | null
   calibrated: boolean
   total_tokens: number
   soft_max_prompt_tokens: number
-  message_count: number
-  tool_count: number
   segments: ContextSegment[]
 }
 
-export interface ContextCompositionUnavailable {
+interface ContextCompositionUnavailable {
   available: false
   reason: string
 }
@@ -76,7 +72,7 @@ export async function fetchContextComposition(): Promise<ContextComposition> {
   return responseJsonOrError(res)
 }
 
-export type AgentUiEventType =
+type AgentUiEventType =
   | 'inbound_message'
   | 'processing_started'
   | 'processing_finished'

@@ -6,7 +6,6 @@ from lincy.agent.contact_map import ContactMap
 from lincy.agent.discord_history import DiscordHistoryStore
 from lincy.agent.turn_context import TurnContext
 from lincy.tools.builtin.get_channel_history import (
-    GET_CHANNEL_HISTORY_DEFINITION,
     create_get_channel_history,
 )
 
@@ -17,15 +16,6 @@ def _make_tool(tmp_path):
     turn_context = TurnContext()
     fn = create_get_channel_history(history, contact_map, turn_context)
     return fn, history, contact_map, turn_context
-
-
-class TestDefinition:
-    def test_name(self):
-        assert GET_CHANNEL_HISTORY_DEFINITION.name == "get_channel_history"
-
-    def test_mentions_discord_only(self):
-        desc = GET_CHANNEL_HISTORY_DEFINITION.description or ""
-        assert "discord" in desc.lower()
 
 
 class TestGetChannelHistory:

@@ -161,28 +161,16 @@ class DebugLoggingLLMClient:
             )
         return response
 
-    def compact_messages(
-        self,
-        messages: list[Message],
-        tools: list[ToolDefinition] | None = None,
-    ) -> list[Message]:
-        compact_client = getattr(self._client, "compact_messages", None)
-        if compact_client is None:
-            raise AttributeError("compact_messages")
-        return compact_client(messages, tools=tools)
-
 
 def wrap_llm_client_with_session_debug(
     client: LLMClient,
     *,
-    sink: _SessionDebugSink | None,
+    sink: _SessionDebugSink,
     client_label: str,
     provider: str | None,
     model: str | None,
 ) -> LLMClient:
-    """Return a session-logging wrapper when a debug sink is available."""
-    if sink is None:
-        return client
+    """Return a session-logging wrapper around ``client``."""
     return DebugLoggingLLMClient(
         client,
         sink=sink,

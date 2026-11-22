@@ -91,7 +91,6 @@ class MemoryEditPlanner:
         self.supports_response_schema = supports_response_schema
         self.parse_retries = max(0, parse_retries)
         self.parse_retry_prompt = parse_retry_prompt or _DEFAULT_PARSE_RETRY_PROMPT
-        self.last_raw_response: str | None = None
 
     @llm_session("memory_editor")
     def plan(
@@ -132,10 +131,12 @@ class MemoryEditPlanner:
 
         try:
             for attempt in range(self.parse_retries + 1):
-                raw = self._chat(review_messages)
-                self.last_raw_response = raw
-                is_final = attempt >= self.parse_retries
-                parsed = self._parse_response(raw, final_attempt=is_final)
+                # Prefer native structured outputs, else fall back to text JSON.
+                if self.supports_response_schema:
+                    raw = self.client.chat(review_messages, response_schema=_PLAN_SCHEMA)
+                else:
+                    raw = self.client.chat(review_messages)
+                parsed = self._parse_response(raw)
                 if parsed is not None:
                     return parsed
                 if attempt < self.parse_retries:
@@ -157,18 +158,7 @@ class MemoryEditPlanner:
             error_detail="planner output was not valid JSON/schema",
         )
 
-    def _chat(self, messages: list[Message]) -> str:
-        """Prefer native structured outputs, else fall back to text JSON."""
-        if self.supports_response_schema:
-            return self.client.chat(messages, response_schema=_PLAN_SCHEMA)
-        return self.client.chat(messages)
-
-    def _parse_response(
-        self,
-        raw: str,
-        *,
-        final_attempt: bool,
-    ) -> MemoryEditPlan | None:
+    def _parse_response(self, raw: str) -> MemoryEditPlan | None:
         """Parse and validate planner response."""
         data = extract_json_object(raw)
         if data is None:

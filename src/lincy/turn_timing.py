@@ -87,18 +87,11 @@ def _infer_delay_reason(
     return None
 
 
-def _is_stale_turn(
-    *,
-    channel: str,
-    metadata: dict[str, Any],
-    delay: timedelta,
-) -> bool:
+def _is_stale_turn(*, metadata: dict[str, Any], delay: timedelta) -> bool:
     """Return True when a delayed turn needs stale-message safeguards."""
     retry_count = _coerce_non_negative_int(metadata.get(_FAILED_RETRY_COUNT_KEY))
     if retry_count > 0 and delay >= timedelta(minutes=1):
         return True
-    if channel == "system" and isinstance(metadata.get("scheduled_reason"), str):
-        return delay >= _STALE_DELAY_THRESHOLD
     return delay >= _STALE_DELAY_THRESHOLD
 
 
@@ -128,11 +121,7 @@ def build_turn_timing_metadata(
     else:
         turn_metadata.pop(TURN_PROCESSING_DELAY_REASON_KEY, None)
 
-    if _is_stale_turn(
-        channel=channel,
-        metadata=turn_metadata,
-        delay=delay,
-    ):
+    if _is_stale_turn(metadata=turn_metadata, delay=delay):
         turn_metadata[TURN_PROCESSING_STALE_KEY] = True
     else:
         turn_metadata.pop(TURN_PROCESSING_STALE_KEY, None)

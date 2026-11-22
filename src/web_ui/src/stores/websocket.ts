@@ -43,11 +43,5 @@ export const useWebSocketStore = defineStore('websocket', () => {
     listeners.push(fn)
   }
 
-  function sendPing() {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send('ping')
-    }
-  }
-
-  return { connected, connect, onMessage, sendPing }
+  return { connected, connect, onMessage }
 })

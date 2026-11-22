@@ -18,21 +18,6 @@ def _make_manager():
 
 
 class TestGuiLock:
-    def test_gui_task_without_lock(self):
-        mgr = _make_manager()
-        fn = create_gui_task(mgr, gui_lock=None)
-        result = fn(intent="do something")
-        assert "SUCCESS" in result
-        mgr.execute_task.assert_called_once()
-
-    def test_gui_task_with_lock(self):
-        mgr = _make_manager()
-        lock = threading.Lock()
-        fn = create_gui_task(mgr, gui_lock=lock)
-        result = fn(intent="do something")
-        assert "SUCCESS" in result
-        mgr.execute_task.assert_called_once()
-
     def test_gui_task_holds_lock_during_execution(self):
         """Verify the lock is held while execute_task runs."""
         lock = threading.Lock()
@@ -46,7 +31,7 @@ class TestGuiLock:
         mgr.execute_task.side_effect = fake_execute
 
         fn = create_gui_task(mgr, gui_lock=lock)
-        fn(intent="check lock")
+        assert "SUCCESS" in fn(intent="check lock")
 
         assert lock_was_held == [True]
         assert not lock.locked()

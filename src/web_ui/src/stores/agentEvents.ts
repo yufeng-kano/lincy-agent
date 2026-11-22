@@ -40,7 +40,7 @@ export function pairToolResults(events: AgentUiEvent[]): Map<number, AgentUiEven
 }
 
 /** Subagent labels with at least one tool_call still waiting for its result. */
-export function liveAgents(events: AgentUiEvent[]): Set<string> {
+function liveAgents(events: AgentUiEvent[]): Set<string> {
   const paired = pairToolResults(events)
   const live = new Set<string>()
   for (const event of events) {
@@ -134,11 +134,10 @@ export interface AgentLane {
 export const useAgentEventsStore = defineStore('agentEvents', () => {
   const events = ref<AgentUiEvent[]>([])
   const loading = ref(false)
-  const error = ref('')
 
   const brainEvents = computed(() => events.value.filter((event) => event.agent === null))
 
-  // Same rule as the TUI: the newest processing_* event decides whether a turn is open.
+  // The newest processing_* event decides whether a turn is open.
   const busy = computed(() => {
     for (let i = events.value.length - 1; i >= 0; i -= 1) {
       const type = events.value[i].type
@@ -195,12 +194,12 @@ export const useAgentEventsStore = defineStore('agentEvents', () => {
 
   async function load(limit = 500) {
     loading.value = true
-    error.value = ''
     try {
       const data = await fetchAgentEvents(limit)
       events.value = (data.events || []).slice(-MAX_EVENTS)
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'failed to load agent events'
+    } catch {
+      // Unreachable lincy: the page shows its empty state and the WebSocket
+      // reconnect brings new events once it is back.
     } finally {
       loading.value = false
     }
@@ -209,13 +208,11 @@ export const useAgentEventsStore = defineStore('agentEvents', () => {
   return {
     events,
     loading,
-    error,
     agents,
     brainEvents,
     busy,
     latestCtxStatus,
     eventsFor,
-    addEvent,
     update,
     load,
   }

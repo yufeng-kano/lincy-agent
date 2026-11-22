@@ -19,7 +19,6 @@ from typing import Literal
 
 from dotenv import dotenv_values
 
-from ..brain_prompt_policy import BrainPromptPolicy
 from ..context import ContextBuilder, Conversation
 from ..context.cache_breakpoints import (
     TOOL_RESULT_BREAKPOINT_PROVIDERS,
@@ -54,7 +53,6 @@ from .queue import PersistentPriorityQueue
 from .schema import InboundMessage
 from .scope import DEFAULT_SCOPE_RESOLVER
 from .shared_state import SharedStateStore
-from .shared_state import load_or_init as load_shared_state_cache
 from .shared_state_replay import rebuild_shared_state_from_sessions
 from .thread_registry import ThreadRegistry
 from .tool_setup import setup_tools, validate_excluded_tools
@@ -207,9 +205,6 @@ class _Handle:
         self._stopping.set()
         self._core.request_restart()
 
-    def token_status(self) -> str:
-        return self._core.get_token_status_text()
-
     def shell_sessions(self) -> list[dict]:
         return self._shell.list_sessions()
 
@@ -243,7 +238,7 @@ class _Startup:
     conversation: Conversation
     resumed_message_count: int
     repaired_tool_calls: int
-    shared_state_store: SharedStateStore | None
+    shared_state_store: SharedStateStore
     rebuild_shared_state: bool
     handle: _Handle
 
@@ -330,20 +325,14 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
     workspace = WorkspaceManager(agent_os_dir)
     console = UiEventConsole(ui_sink)
 
-    brain_prompt_policy = BrainPromptPolicy(
-        kernel_dir=workspace.kernel_dir,
-        config=config,
-    )
     try:
         system_prompt = workspace.get_system_prompt("brain")
         system_prompt = system_prompt.replace("{agent_os_dir}", str(agent_os_dir))
-        system_prompt = brain_prompt_policy.resolve(system_prompt)
     except FileNotFoundError as e:
         raise BuildError(f"Failed to load system prompt: {e}") from e
 
     debug = config.ui.debug
     console.set_debug(debug)
-    console.set_current_user(user_id)
     console.set_show_tool_use(config.ui.show_tool_use)
     # Surface LLM retry attempts in normal UI (not only debug mode).
     _install_llm_retry_ui_handler(console)
@@ -380,8 +369,8 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
                 client,
                 sink=session_mgr,
                 client_label=session_debug_label,
-                provider=getattr(agent_config.llm, "provider", None),
-                model=getattr(agent_config.llm, "model", None),
+                provider=agent_config.llm.provider,
+                model=agent_config.llm.model,
             )
         return client
 
@@ -389,7 +378,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         """Breakpoint marker for a sub-agent loop, None when caching is off."""
         return build_cache_control(
             resolve_breakpoint_cache_ttl(
-                provider=getattr(agent_config.llm, "provider", ""),
+                provider=agent_config.llm.provider,
                 enabled=agent_config.cache.enabled,
                 configured_ttl=agent_config.cache.ttl,
             )
@@ -398,7 +387,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
     def _subagent_cache_tool_results(agent_config) -> bool:
         """True when every candidate's adapter renders tool-result breakpoints."""
         return all(
-            getattr(llm_config, "provider", "") in TOOL_RESULT_BREAKPOINT_PROVIDERS
+            llm_config.provider in TOOL_RESULT_BREAKPOINT_PROVIDERS
             for llm_config in (agent_config.llm, *agent_config.llm_fallbacks)
         )
 
@@ -435,7 +424,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         session_debug_label="brain",
     )
     memory_sync_client = None
-    if getattr(brain_agent_config.llm, "provider", "") == "openrouter":
+    if brain_agent_config.llm.provider == "openrouter":
         memory_sync_client = _build_subagent_client(
             "memory_sync",
             brain_agent_config,
@@ -459,7 +448,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         memory_editor_parse_retry = workspace.get_agent_prompt(
             "memory_editor",
             "parse-retry",
-            current_user=user_id,
         )
     except FileNotFoundError:
         pass
@@ -481,9 +469,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
     if config.maintenance.curate.enabled and config.agents.get("worker") is None:
         logger.warning("Memory curation is enabled but agents.worker is missing")
 
-    timezone = config.app.timezone
-    console.set_timezone(timezone)
-
     state_dir = agent_os_dir / "state"
 
     from .note_store import NoteStore
@@ -492,13 +477,9 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
     task_store = TaskStore(state_dir)
     note_store = NoteStore(state_dir)
 
-    shared_state_store = None
-    rebuild_shared_state = False
-    if config.context.common_ground.enabled:
-        load_result = load_shared_state_cache(state_dir / "shared_state.json")
-        shared_state_store = load_result.store
-        shared_state_store.persist_enabled = config.context.common_ground.persist_cache
-        rebuild_shared_state = not load_result.loaded
+    load_result = SharedStateStore.load_or_init(state_dir / "shared_state.json")
+    shared_state_store = load_result.store
+    rebuild_shared_state = not load_result.loaded
 
     repaired_tool_calls = 0
     resumed_message_count = 0
@@ -529,10 +510,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         boot_files=config.context.boot_files,
         boot_files_as_tool=config.context.boot_files_as_tool,
         preserve_turns=config.context.preserve_turns,
-        provider=brain_agent_config.llm.provider,
         cache_ttl=cache_ttl,
-        fingerprint_boot_files=brain_cache.fingerprint.boot_files,
-        fingerprint_boot_files_as_tool=brain_cache.fingerprint.boot_files_as_tool,
     )
     builder.reload_boot_files()
 
@@ -644,7 +622,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
                     screenshot_quality=gm_config.screenshot_quality,
                     max_tree_nodes=desktop.max_tree_nodes,
                     text_limit=desktop.text_limit,
-                    set_marks=desktop.set_marks,
                     default_input_source=desktop.default_input_source,
                     settle_seconds=desktop.settle_seconds,
                 ),
@@ -653,7 +630,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
                 max_steps=gm_config.max_steps,
                 on_step=console.print_gui_step,
                 is_cancel_requested=cancel_controller.is_requested,
-                allow_wait_tool=gm_config.allow_wait_tool,
                 step_delay_min=gm_config.step_delay_min,
                 step_delay_max=gm_config.step_delay_max,
                 keep_full_states=desktop.keep_full_states,
@@ -668,19 +644,11 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         if gw_config and gw_config.enabled:
             gw_client = _build_subagent_client("gui_worker", gw_config)
             try:
-                gw_prompt = workspace.get_system_prompt("gui_worker")
-                gw_layout_prompt = workspace.get_agent_prompt("gui_worker", "layout")
-                gw_describe_prompt = ""
-                try:
-                    gw_describe_prompt = workspace.get_agent_prompt("gui_worker", "describe")
-                except FileNotFoundError:
-                    pass
                 gui_worker_instance = GUIWorker(
-                    gw_client, gw_prompt,
+                    gw_client,
+                    workspace.get_agent_prompt("gui_worker", "describe"),
                     screenshot_max_width=gm_config.screenshot_max_width,
                     screenshot_quality=gm_config.screenshot_quality,
-                    layout_prompt=gw_layout_prompt,
-                    describe_prompt=gw_describe_prompt,
                 )
             except FileNotFoundError:
                 pass
@@ -732,7 +700,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
             discord_adapter = DiscordAdapter(
                 token=discord_token,
                 contact_map=contact_map,
-                thread_registry=thread_registry,
                 config=discord_cfg,
                 history_store=discord_history_store,
             )
@@ -862,8 +829,8 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
             cache_control=_subagent_cache_control(worker_config),
             cache_tool_results=_subagent_cache_tool_results(worker_config),
             sink=session_mgr,
-            provider=getattr(worker_config.llm, "provider", None),
-            model=getattr(worker_config.llm, "model", None),
+            provider=worker_config.llm.provider,
+            model=worker_config.llm.model,
             ui_console=console,
             tool_overrides=worker_overrides,
             extra_tools=worker_extra_tools,
@@ -910,10 +877,8 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         worker_runner=worker_runner,
         compactor_agent=compactor_agent_instance,
         recall_agent=recall_agent_instance,
-        brain_prompt_policy=brain_prompt_policy,
         ui_debug=debug,
         ui_show_tool_use=config.ui.show_tool_use,
-        ui_timezone=timezone,
         task_store=task_store,
         note_store=note_store,
     )
@@ -940,8 +905,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
 
         scheduler_adapter = SchedulerAdapter(
             interval=config.heartbeat.interval,
-            enqueue_startup=config.heartbeat.enqueue_startup,
-            enqueue_upgrade_notice=config.heartbeat.enqueue_upgrade_notice,
             upgrade_message=inputs.upgrade_message,
             quiet_windows=config.heartbeat.parsed_quiet_windows(),
         )
@@ -950,7 +913,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
 
     # === send_message tool (registered after adapters are available) ===
     from ..tools.builtin.send_message import (
-        build_send_message_definition,
+        SEND_MESSAGE_DEFINITION,
         create_send_message,
     )
     from .turn_context import TurnContext
@@ -968,9 +931,7 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
             scope_resolver=DEFAULT_SCOPE_RESOLVER,
             pending_scope_check=pqueue.has_ready_pending_inbound_for_scope,
         ),
-        build_send_message_definition(
-            batch_guidance_enabled=config.features.send_message_batch_guidance.enabled,
-        ),
+        SEND_MESSAGE_DEFINITION,
     )
     agent.turn_context = turn_context
 
@@ -1032,7 +993,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         "shell_task",
         create_shell_task(
             queue=pqueue,
-            ui_sink=ui_sink,
             cwd_provider=lambda: shell_executor.cwd,
             agent_os_dir=agent_os_dir,
             blacklist=config.tools.shell.blacklist,

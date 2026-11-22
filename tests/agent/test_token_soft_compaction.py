@@ -17,6 +17,19 @@ def _seed_turns(conv: Conversation, count: int) -> None:
         conv.add("user", f"user-{i}")
         conv.add("assistant", f"assistant-{i}")
 
+def _responder(*, prompt_tokens: int, content: str = "ok"):
+    """Fake _run_responder that reports one response's usage and returns it."""
+    def _fake_run_responder(**kwargs):
+        response = LLMResponse(
+            content=content, tool_calls=[],
+            prompt_tokens=prompt_tokens, completion_tokens=80,
+            total_tokens=prompt_tokens + 80, usage_available=True,
+        )
+        kwargs["on_model_response"](response)
+        return response
+
+    return _fake_run_responder
+
 
 def _make_core(tmp_path, *, provider: str, preserve_turns: int = 2, soft_limit: int = 128_000):
     from lincy.agent.core import AgentCore
@@ -25,19 +38,17 @@ def _make_core(tmp_path, *, provider: str, preserve_turns: int = 2, soft_limit: 
 
     core = AgentCore.__new__(AgentCore)
     core.client = MagicMock()
-    core.sync_client = None
     core.conversation = Conversation()
     core.builder = ContextBuilder(system_prompt="sys", preserve_turns=preserve_turns)
     core.registry = MagicMock()
     core.registry.get_definitions.return_value = []
-    core.ui_sink = MagicMock()
     core.console = MagicMock()
     core.console.debug = False
     core.workspace = MagicMock()
     core.config = SimpleNamespace(
         app=SimpleNamespace(timezone="UTC+8"),
         context=SimpleNamespace(
-            common_ground=SimpleNamespace(enabled=False),
+            common_ground=SimpleNamespace(),
             preserve_turns=preserve_turns,
             soft_max_prompt_tokens=soft_limit,
         ),
@@ -78,19 +89,7 @@ def test_soft_limit_compacts_to_preserve_turns(monkeypatch, tmp_path):
     core = _make_core(tmp_path, provider="openrouter", preserve_turns=2, soft_limit=128_000)
     _seed_turns(core.conversation, 4)
 
-    def _fake_run_responder(**kwargs):
-        response = LLMResponse(
-            content="ok",
-            tool_calls=[],
-            prompt_tokens=140_000,
-            completion_tokens=80,
-            total_tokens=140_080,
-            usage_available=True,
-        )
-        cb = kwargs.get("on_model_response")
-        if cb is not None:
-            cb(response)
-        return response
+    _fake_run_responder = _responder(prompt_tokens=140_000)
 
     monkeypatch.setattr(core_module, "_run_responder", _fake_run_responder)
 
@@ -377,7 +376,6 @@ def test_prepare_turn_attempt_reuses_common_ground_rev_for_turn_debug(tmp_path):
     core = _make_core(tmp_path, provider="openrouter")
     core.console.debug = True
     core.config.context.common_ground = SimpleNamespace(
-        enabled=True,
         max_entries=10,
         max_chars=4000,
         max_entry_chars=1000,
@@ -419,51 +417,6 @@ def test_memory_sync_reminder_asks_for_state_refresh():
     assert "rollup" not in text.lower()
 
 
-def test_memory_sync_side_channel_uses_brain_client(monkeypatch, tmp_path):
-    """The pre-compaction sync runs on the brain client, never a side client."""
-    from lincy.agent import core as core_module
-
-    core = _make_core(tmp_path, provider="openrouter", soft_limit=96_000)
-    core.sync_client = MagicMock(name="deprecated_sync_client")
-    core._turns_since_memory_sync = 1
-    _seed_turns(core.conversation, 4)
-
-    captured: dict[str, object] = {}
-
-    def _fake_run_responder(**kwargs):
-        response = LLMResponse(
-            content="ok",
-            tool_calls=[],
-            prompt_tokens=140_000,
-            completion_tokens=30,
-            total_tokens=140_030,
-            usage_available=True,
-        )
-        cb = kwargs.get("on_model_response")
-        if cb is not None:
-            cb(response)
-        return response
-
-    def _fake_find_missing(_turn_messages):
-        return ["memory/agent/recent.md"]
-
-    def _fake_run_memory_sync_side_channel(client, *_args, **_kwargs):
-        captured["client"] = client
-        return True
-
-    monkeypatch.setattr(core_module, "_run_responder", _fake_run_responder)
-    monkeypatch.setattr(core_module, "find_missing_memory_sync_targets", _fake_find_missing)
-    monkeypatch.setattr(
-        core_module,
-        "_run_memory_sync_side_channel",
-        _fake_run_memory_sync_side_channel,
-    )
-
-    core.run_turn("needs sync", output_fn=lambda _text: None, channel="cli", sender="tester")
-
-    assert captured["client"] is core.client
-
-
 def test_soft_limit_exceeded_forces_memory_sync(monkeypatch, tmp_path):
     """Any state-file debt is settled before soft compaction drops history."""
     from lincy.agent import core as core_module
@@ -474,16 +427,7 @@ def test_soft_limit_exceeded_forces_memory_sync(monkeypatch, tmp_path):
 
     sync_called = {"count": 0}
 
-    def _fake_run_responder(**kwargs):
-        response = LLMResponse(
-            content="ok", tool_calls=[],
-            prompt_tokens=140_000, completion_tokens=80,
-            total_tokens=140_080, usage_available=True,
-        )
-        cb = kwargs.get("on_model_response")
-        if cb is not None:
-            cb(response)
-        return response
+    _fake_run_responder = _responder(prompt_tokens=140_000)
 
     def _fake_find_missing(_turn_messages):
         return ["memory/agent/recent.md"]
@@ -512,16 +456,7 @@ def test_soft_limit_exceeded_no_sync_when_targets_met(monkeypatch, tmp_path):
 
     sync_called = {"count": 0}
 
-    def _fake_run_responder(**kwargs):
-        response = LLMResponse(
-            content="ok", tool_calls=[],
-            prompt_tokens=140_000, completion_tokens=80,
-            total_tokens=140_080, usage_available=True,
-        )
-        cb = kwargs.get("on_model_response")
-        if cb is not None:
-            cb(response)
-        return response
+    _fake_run_responder = _responder(prompt_tokens=140_000)
 
     def _fake_find_missing(_turn_messages):
         return []  # targets met
@@ -550,16 +485,7 @@ def test_below_soft_limit_only_tracks_state_debt(monkeypatch, tmp_path):
 
     sync_called = {"count": 0}
 
-    def _fake_run_responder(**kwargs):
-        response = LLMResponse(
-            content="ok", tool_calls=[],
-            prompt_tokens=50_000, completion_tokens=80,
-            total_tokens=50_080, usage_available=True,
-        )
-        cb = kwargs.get("on_model_response")
-        if cb is not None:
-            cb(response)
-        return response
+    _fake_run_responder = _responder(prompt_tokens=50_000)
 
     def _fake_find_missing(_turn_messages):
         return ["memory/agent/recent.md"]
@@ -586,16 +512,7 @@ def test_pre_compaction_sync_failure_keeps_debt(monkeypatch, tmp_path):
     core._turns_since_memory_sync = 4
     _seed_turns(core.conversation, 4)
 
-    def _fake_run_responder(**kwargs):
-        response = LLMResponse(
-            content="ok", tool_calls=[],
-            prompt_tokens=140_000, completion_tokens=80,
-            total_tokens=140_080, usage_available=True,
-        )
-        cb = kwargs.get("on_model_response")
-        if cb is not None:
-            cb(response)
-        return response
+    _fake_run_responder = _responder(prompt_tokens=140_000)
 
     def _fake_find_missing(_turn_messages):
         return ["memory/agent/temp-memory.md"]
@@ -624,16 +541,7 @@ def test_pre_compaction_sync_that_writes_nothing_keeps_debt(monkeypatch, tmp_pat
     core._turns_since_memory_sync = 4
     _seed_turns(core.conversation, 4)
 
-    def _fake_run_responder(**kwargs):
-        response = LLMResponse(
-            content="ok", tool_calls=[],
-            prompt_tokens=140_000, completion_tokens=80,
-            total_tokens=140_080, usage_available=True,
-        )
-        cb = kwargs.get("on_model_response")
-        if cb is not None:
-            cb(response)
-        return response
+    _fake_run_responder = _responder(prompt_tokens=140_000)
 
     monkeypatch.setattr(core_module, "_run_responder", _fake_run_responder)
     monkeypatch.setattr(
@@ -652,15 +560,7 @@ def test_worker_and_shell_task_results_never_add_state_debt(monkeypatch, tmp_pat
 
     core = _make_core(tmp_path, provider="openrouter", soft_limit=128_000)
 
-    def _fake_run_responder(**kwargs):
-        response = LLMResponse(
-            content="noted", tool_calls=[],
-            prompt_tokens=1000, completion_tokens=20, total_tokens=1020, usage_available=True,
-        )
-        cb = kwargs.get("on_model_response")
-        if cb is not None:
-            cb(response)
-        return response
+    _fake_run_responder = _responder(prompt_tokens=1000, content="noted")
 
     monkeypatch.setattr(core_module, "_run_responder", _fake_run_responder)
     monkeypatch.setattr(
@@ -683,16 +583,7 @@ def test_internal_turns_never_add_state_debt(monkeypatch, tmp_path):
     core = _make_core(tmp_path, provider="openrouter", soft_limit=128_000)
     core._turns_since_memory_sync = 2
 
-    def _fake_run_responder(**kwargs):
-        response = LLMResponse(
-            content="ok", tool_calls=[],
-            prompt_tokens=1_000, completion_tokens=10,
-            total_tokens=1_010, usage_available=True,
-        )
-        cb = kwargs.get("on_model_response")
-        if cb is not None:
-            cb(response)
-        return response
+    _fake_run_responder = _responder(prompt_tokens=1_000)
 
     monkeypatch.setattr(core_module, "_run_responder", _fake_run_responder)
     monkeypatch.setattr(
@@ -723,16 +614,7 @@ def test_heartbeat_soft_over_no_accumulated_skips_sync(monkeypatch, tmp_path):
 
     sync_called = {"count": 0}
 
-    def _fake_run_responder(**kwargs):
-        response = LLMResponse(
-            content="ok", tool_calls=[],
-            prompt_tokens=140_000, completion_tokens=80,
-            total_tokens=140_080, usage_available=True,
-        )
-        cb = kwargs.get("on_model_response")
-        if cb is not None:
-            cb(response)
-        return response
+    _fake_run_responder = _responder(prompt_tokens=140_000)
 
     def _fake_find_missing(_turn_messages):
         return ["memory/agent/recent.md"]

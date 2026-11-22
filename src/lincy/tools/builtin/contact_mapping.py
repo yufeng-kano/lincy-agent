@@ -19,7 +19,7 @@ UPDATE_CONTACT_MAPPING_DEFINITION = ToolDefinition(
     parameters={
         "channel": ToolParameter(
             type="string",
-            description="Channel name (e.g. 'gmail', 'line').",
+            description="Channel name (e.g. 'gmail', 'discord').",
         ),
         "sender_key": ToolParameter(
             type="string",

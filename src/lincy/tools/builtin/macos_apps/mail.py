@@ -1,4 +1,4 @@
-"""macOS app tool implementation."""
+"""mail_tool: Mail.app read from its on-disk store, trash through JXA."""
 
 from __future__ import annotations
 
@@ -6,21 +6,41 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+import re
 from typing import Any
 
 from ....llm.schema import ToolDefinition, ToolParameter
-from .runtime import (
-    _APPLE_MAIL_DEFAULT_SCAN_LIMIT,
-    _APPLE_MAIL_GET_CONTENT_MAX_CHARS,
-    _APPLE_MAIL_MAX_SCAN_LIMIT,
-    _APPLE_MAIL_SCOPES,
-    _APPLE_MAIL_TRASH_MAX_MESSAGES,
-    _error,
-    _json_output,
-    _parse_mail_range_datetime,
-    _parse_tool_iso_datetime,
-)
-from .mail_store import MAIL_ROOT, SCOPE_ORDER, MailStore, parse_message_ref, public_fields
+from .mail_store import MAIL_ROOT, MESSAGE_REF_RE, SCOPE_ORDER, MailStore, public_fields
+from .runtime import _datetime_to_app_iso, _error, _json_output, _parse_local_datetime
+
+_APPLE_MAIL_DEFAULT_SCAN_LIMIT = 300
+_APPLE_MAIL_MAX_SCAN_LIMIT = 2_000
+_APPLE_MAIL_GET_CONTENT_MAX_CHARS = 20_000
+_APPLE_MAIL_TRASH_MAX_MESSAGES = 20
+_APPLE_MAIL_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _malformed_ref_error(refs: list[str]) -> str | None:
+    """Reject refs that are not mailmsg:<id> before the store lookup.
+
+    The store answers an unparsable ref with "message not found", which
+    reads as "the mail is gone" when the model passed the bare numeric id.
+    """
+    malformed = [ref for ref in refs if MESSAGE_REF_RE.fullmatch(ref.strip()) is None]
+    if not malformed:
+        return None
+    return _error(f"message_ref must look like mailmsg:<id> (got {', '.join(malformed)})")
+
+
+def _parse_mail_range_datetime(value: str | None, *, field_name: str) -> str | None:
+    """Parse a Mail date bound as local time; a bare date covers the whole local day."""
+    if value is None:
+        return None
+    text = value.strip()
+    if _APPLE_MAIL_DATE_ONLY_RE.match(text):
+        text = f"{text}T23:59:59" if field_name.endswith("_before") else f"{text}T00:00:00"
+    return _datetime_to_app_iso(_parse_local_datetime(text, field_name=field_name))
+
 
 MAIL_TOOL_DEFINITION = ToolDefinition(
     name="mail_tool",
@@ -211,7 +231,7 @@ class MacOSAppBridge:
         before = _parse_mail_range_datetime(date_before, field_name="date_before")
         scope = scope or "inbox"
         scopes = list(SCOPE_ORDER) if scope == "all" else [scope]
-        limit = max(1, min(limit or self._max_search_results, self._max_search_results))
+        limit = self._search_limit(limit)
         offset = max(0, offset or 0)
         scan_limit = max(1, min(scan_limit or _APPLE_MAIL_DEFAULT_SCAN_LIMIT, _APPLE_MAIL_MAX_SCAN_LIMIT))
         needle = (query or "").lower()
@@ -282,9 +302,8 @@ class MacOSAppBridge:
     ) -> dict[str, Any]:
         """Fetch one message by ref, with body text from its .emlx file."""
         store = MailStore(self._mail_root)
-        rowid = parse_message_ref(message_ref)
         with closing(store.connect()) as connection:
-            row = store.message(connection, rowid) if rowid is not None else None
+            row = store.message(connection, message_ref)
         if row is None or (scope not in (None, "all") and scope not in row["scopes"]):
             return {"ok": False, "error": f"message not found: {message_ref}"}
         return {
@@ -302,11 +321,10 @@ class MacOSAppBridge:
         destination_dir: str | None,
     ) -> dict[str, Any]:
         """Copy a message's attachments out of Mail's store."""
-        export_dir = self._prepare_mail_export_dir(destination_dir)
+        export_dir = self._prepare_export_dir(destination_dir, self._mail_export_dir)
         store = MailStore(self._mail_root)
-        rowid = parse_message_ref(message_ref)
         with closing(store.connect()) as connection:
-            row = store.message(connection, rowid) if rowid is not None else None
+            row = store.message(connection, message_ref)
         if row is None:
             return {"ok": False, "error": f"message not found: {message_ref}"}
         exported, files = store.export_attachments(row, attachment_ids or [], export_dir)
@@ -336,8 +354,7 @@ class MacOSAppBridge:
         problems = []
         with closing(store.connect()) as connection:
             for message_ref in message_refs:
-                rowid = parse_message_ref(message_ref)
-                row = store.message(connection, rowid) if rowid is not None else None
+                row = store.message(connection, message_ref)
                 if row is None:
                     missing.append(message_ref)
                 elif "trash" in row["scopes"]:
@@ -381,8 +398,6 @@ class MacOSAppBridge:
             "dry_run": dry_run,
             "messages": messages,
             "count": len(messages),
-            "missing": [],
-            "error": None,
         }
 
 
@@ -409,24 +424,14 @@ def create_mail_tool(bridge: MacOSAppBridge) -> Callable[..., str]:
         dry_run: bool = True,
     ) -> str:
 
-            if scope is not None and scope not in _APPLE_MAIL_SCOPES:
+            if scope is not None and scope != "all" and scope not in SCOPE_ORDER:
                 return _error(f"unknown scope '{scope}'")
             if action == "catalog":
                 return _json_output(bridge.mail_catalog())
             if action == "search":
-                after_iso = _parse_mail_range_datetime(
-                    date_after, field_name="date_after"
-                )
-                before_iso = _parse_mail_range_datetime(
-                    date_before, field_name="date_before"
-                )
-                after_dt = _parse_tool_iso_datetime(after_iso) if after_iso else None
-                before_dt = _parse_tool_iso_datetime(before_iso) if before_iso else None
-                if (
-                    after_dt is not None
-                    and before_dt is not None
-                    and before_dt < after_dt
-                ):
+                after = _parse_mail_range_datetime(date_after, field_name="date_after")
+                before = _parse_mail_range_datetime(date_before, field_name="date_before")
+                if after and before and datetime.fromisoformat(before) < datetime.fromisoformat(after):
                     return _error("'date_before' must be after or equal to 'date_after'")
                 return _json_output(
                     bridge.mail_search(
@@ -446,12 +451,16 @@ def create_mail_tool(bridge: MacOSAppBridge) -> Callable[..., str]:
             if action == "get":
                 if not message_ref:
                     return _error("'message_ref' is required for get")
+                if error := _malformed_ref_error([message_ref]):
+                    return error
                 return _json_output(
                     bridge.mail_get(message_ref=message_ref, scope=scope)
                 )
             if action == "export_attachment":
                 if not message_ref:
                     return _error("'message_ref' is required for export_attachment")
+                if error := _malformed_ref_error([message_ref]):
+                    return error
                 return _json_output(
                     bridge.mail_export_attachment(
                         message_ref=message_ref,
@@ -466,6 +475,8 @@ def create_mail_tool(bridge: MacOSAppBridge) -> Callable[..., str]:
                 refs = list(dict.fromkeys(refs))
                 if not refs:
                     return _error("'message_refs' is required for trash")
+                if error := _malformed_ref_error(refs):
+                    return error
                 if len(refs) > _APPLE_MAIL_TRASH_MAX_MESSAGES:
                     return _error(
                         f"trash accepts at most {_APPLE_MAIL_TRASH_MAX_MESSAGES} messages"

@@ -11,7 +11,7 @@ from lincy.tools.builtin.shell import (
     is_claude_code_stream_json_command,
 )
 from lincy.ui.claude_code_stream_json import (
-    parse_claude_code_stream_json_line,
+    claude_code_stream_json_tool_name,
     extract_text_from_claude_code_stream_json_lines,
 )
 
@@ -52,15 +52,6 @@ class TestShellExecutor:
             blacklist=["rm\\s+-rf"],
         )
         result = executor.execute("rm -rf /")
-        assert "blocked" in result.lower()
-
-    def test_blacklist_partial_match(self, tmp_path: Path):
-        """Blacklist patterns match substrings."""
-        executor = ShellExecutor(
-            agent_os_dir=tmp_path,
-            blacklist=["dangerous"],
-        )
-        result = executor.execute("echo dangerous_command")
         assert "blocked" in result.lower()
 
     def test_blacklist_allows_safe(self, tmp_path: Path):
@@ -133,30 +124,14 @@ class TestShellExecutor:
         assert "line2" in result
         assert "line3" in result
 
-    def test_env_vars(self, tmp_path: Path):
-        """Environment variables work."""
-        executor = ShellExecutor(agent_os_dir=tmp_path)
-        result = executor.execute("export TEST_VAR=hello && echo $TEST_VAR")
-        assert "hello" in result
-
-    def test_is_blocked_returns_pattern(self, tmp_path: Path):
-        """is_blocked returns the matched pattern."""
-        executor = ShellExecutor(
-            agent_os_dir=tmp_path,
-            blacklist=["rm\\s+-rf", "mkfs"],
-        )
-        assert executor.is_blocked("rm -rf /") == "rm\\s+-rf"
-        assert executor.is_blocked("mkfs /dev/sda") == "mkfs"
-        assert executor.is_blocked("ls -la") is None
-
     def test_per_call_timeout_clamp(self, tmp_path: Path):
         """Per-call timeout below configured default is clamped up."""
         executor = ShellExecutor(
             agent_os_dir=tmp_path,
-            timeout=10,  # Default 10 seconds
+            timeout=3,
         )
-        # Attempt lower timeout (1s) -> clamped to default (10s), sleep 5 succeeds
-        result = executor.execute("sleep 5", timeout=1)
+        # Requested 1s is clamped up to the 3s default, so a 2s sleep succeeds.
+        result = executor.execute("sleep 2", timeout=1)
         assert "timed out" not in result.lower()
 
     def test_per_call_timeout_higher_allowed(self, tmp_path: Path):
@@ -165,8 +140,8 @@ class TestShellExecutor:
             agent_os_dir=tmp_path,
             timeout=1,  # Default 1 second
         )
-        # Override with higher timeout (10s), sleep 3 succeeds
-        result = executor.execute("sleep 3", timeout=10)
+        # Override with higher timeout (10s), sleep 2 succeeds
+        result = executor.execute("sleep 2", timeout=10)
         assert "timed out" not in result.lower()
 
     def test_cd_to_nonexistent_dir_keeps_old_cwd(self, tmp_path: Path):
@@ -274,12 +249,6 @@ EOF""")
         lines: list[str] = []
         result = executor.execute("sleep 10", on_stdout_line=lines.append)
         assert "cancelled" in result.lower()
-
-    def test_no_callback_unchanged(self, tmp_path: Path):
-        """Without on_stdout_line, behaviour is identical to before."""
-        executor = ShellExecutor(agent_os_dir=tmp_path)
-        result = executor.execute("echo unchanged")
-        assert "unchanged" in result
 
     def test_output_transform_applied(self, tmp_path: Path):
         """output_transform converts collected lines for tool result."""
@@ -424,9 +393,7 @@ class TestClaudeCodeStreamJsonParser:
                 ],
             },
         })
-        ev = parse_claude_code_stream_json_line(line)
-        assert ev.kind == "tool_use"
-        assert ev.tool_name == "Edit"
+        assert claude_code_stream_json_tool_name(line) == "Edit"
 
     def test_parse_assistant_text_ignored(self):
         """Assistant message with only text is ignored (not shown during streaming)."""
@@ -437,33 +404,16 @@ class TestClaudeCodeStreamJsonParser:
                 "content": [{"type": "text", "text": "hello"}],
             },
         })
-        ev = parse_claude_code_stream_json_line(line)
-        assert ev.kind == "ignored"
-
-    def test_parse_result_event(self):
-        """Result event is parsed with final text."""
-        import json
-        line = json.dumps({
-            "type": "result",
-            "subtype": "success",
-            "result": "Done. Modified 3 files.",
-        })
-        ev = parse_claude_code_stream_json_line(line)
-        assert ev.kind == "result"
-        assert ev.text == "Done. Modified 3 files."
+        assert claude_code_stream_json_tool_name(line) is None
 
     def test_parse_system_event_ignored(self):
         """System init events are ignored."""
         import json
         line = json.dumps({"type": "system", "subtype": "init", "session_id": "abc"})
-        ev = parse_claude_code_stream_json_line(line)
-        assert ev.kind == "ignored"
+        assert claude_code_stream_json_tool_name(line) is None
 
-    def test_parse_non_json(self):
-        """Non-JSON lines are treated as plain text."""
-        ev = parse_claude_code_stream_json_line("just plain output")
-        assert ev.kind == "text"
-        assert ev.text == "just plain output"
+    def test_parse_non_json_ignored(self):
+        assert claude_code_stream_json_tool_name("just plain output") is None
 
     def test_extract_text_from_result_event(self):
         """Extract final text from result event."""

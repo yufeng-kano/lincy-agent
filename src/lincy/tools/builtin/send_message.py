@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ...llm.schema import ToolDefinition, ToolParameter
-from ...send_message_batch_guidance import build_tool_description
 from ...tools.security import is_path_allowed
 
 if TYPE_CHECKING:
@@ -25,58 +24,57 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-def build_send_message_definition(*, batch_guidance_enabled: bool = False) -> ToolDefinition:
-    """Build the send_message tool definition for the current prompt policy."""
-    return ToolDefinition(
-        name="send_message",
-        description=build_tool_description(enabled=batch_guidance_enabled),
-        parameters={
-            "channel": ToolParameter(
-                type="string",
-                description=(
-                    "Target channel name (e.g. 'cli', 'gmail', 'discord')."
-                ),
+SEND_MESSAGE_DEFINITION = ToolDefinition(
+    name="send_message",
+    description=(
+        "Send a message to a channel. This is the ONLY way to deliver "
+        "messages to users. Text output without this tool is inner "
+        "thoughts visible only on the operator console."
+    ),
+    parameters={
+        "channel": ToolParameter(
+            type="string",
+            description=(
+                "Target channel name (e.g. 'cli', 'gmail', 'discord')."
             ),
-            "body": ToolParameter(
-                type="string",
-                description="Message text content.",
+        ),
+        "body": ToolParameter(
+            type="string",
+            description="Message text content.",
+        ),
+        "attachments": ToolParameter(
+            type="array",
+            description="File paths to attach to the message.",
+            items={"type": "string"},
+        ),
+        "to": ToolParameter(
+            type="string",
+            description=(
+                "Recipient person name. "
+                "Omit ONLY when replying to the person who just "
+                "messaged you on the same channel. Required when "
+                "no one messaged you (scheduled wake-ups), sending "
+                "to a different channel, or targeting a Discord guild "
+                "channel (use '#channel @ guild' format)."
             ),
-            "attachments": ToolParameter(
-                type="array",
-                description="File paths to attach to the message.",
-                items={"type": "string"},
+        ),
+        "subject": ToolParameter(
+            type="string",
+            description=(
+                "Email subject (Gmail only). "
+                "Omit when replying to keep the original subject."
             ),
-            "to": ToolParameter(
-                type="string",
-                description=(
-                    "Recipient person name. "
-                    "Omit ONLY when replying to the person who just "
-                    "messaged you on the same channel. Required when "
-                    "no one messaged you (scheduled wake-ups), sending "
-                    "to a different channel, or targeting a Discord guild "
-                    "channel (use '#channel @ guild' format)."
-                ),
+        ),
+        "reply_to_message": ToolParameter(
+            type="string",
+            description=(
+                "Message ID to reply to (Discord only). "
+                "Creates a reply reference to a specific message."
             ),
-            "subject": ToolParameter(
-                type="string",
-                description=(
-                    "Email subject (Gmail only). "
-                    "Omit when replying to keep the original subject."
-                ),
-            ),
-            "reply_to_message": ToolParameter(
-                type="string",
-                description=(
-                    "Message ID to reply to (Discord only). "
-                    "Creates a reply reference to a specific message."
-                ),
-            ),
-        },
-        required=["channel", "body"],
-    )
-
-
-SEND_MESSAGE_DEFINITION = build_send_message_definition()
+        ),
+    },
+    required=["channel", "body"],
+)
 
 
 def create_send_message(
@@ -192,36 +190,23 @@ def create_send_message(
 
     def _record_shared_state(
         *,
+        scope_id: str | None,
         channel: str,
-        to: str | None,
-        metadata: dict[str, Any],
         recipient_display: str | None,
         body: str,
     ) -> None:
-        if shared_state_store is None or scope_resolver is None:
+        if shared_state_store is None or not scope_id:
             return
         try:
-            scope_id = scope_resolver.outbound(
+            shared_state_store.record_shared_outbound(
+                scope_id=scope_id,
                 channel=channel,
-                to=to,
-                metadata=metadata,
-                inbound_channel=turn_context.channel,
-                inbound_sender=turn_context.sender,
-                inbound_metadata=turn_context.metadata,
+                recipient=recipient_display,
+                body=body,
             )
-            if scope_id:
-                shared_state_store.record_shared_outbound(
-                    scope_id=scope_id,
-                    channel=channel,
-                    recipient=recipient_display,
-                    body=body,
-                )
-                shared_state_store.save()
+            shared_state_store.save()
         except Exception:
             logger.warning("send_message: shared_state update failed", exc_info=True)
-
-    def _dedup_hash(key: str) -> str:
-        return hashlib.sha256(key.encode()).hexdigest()
 
     def send_message(
         channel: str,
@@ -288,7 +273,7 @@ def create_send_message(
             subject=subject,
             reply_to_message=reply_to_message,
         )
-        dedup_hash = _dedup_hash(dedup_key)
+        dedup_hash = hashlib.sha256(dedup_key.encode()).hexdigest()
         if dedup_hash in turn_context.sent_hashes:
             return (
                 "Already sent. Do not call send_message again "
@@ -322,9 +307,8 @@ def create_send_message(
 
         turn_context.sent_hashes.add(dedup_hash)
         _record_shared_state(
+            scope_id=outbound_scope_id,
             channel=channel,
-            to=to,
-            metadata=metadata,
             recipient_display=recipient_display,
             body=body,
         )

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from ..llm import LLMResponse
 
 _READ_CACHE_MEASURABLE_PROVIDERS = frozenset({
-    "anthropic", "deepseek", "heyroute", "kano_proxy", "openai", "openrouter",
+    "anthropic", "kano_proxy", "openai", "openrouter",
 })
 
 
@@ -24,11 +24,9 @@ class TurnTokenUsage:
     cache_prompt_tokens_for_display: int | None = None
     cache_read_tokens_for_display: int = 0
     cache_write_tokens_for_display: int = 0
-    saw_missing_usage: bool = False
 
     def record(self, response: LLMResponse) -> None:
         if not response.usage_available:
-            self.saw_missing_usage = True
             return
         self.usage_available = True
         if response.prompt_tokens is None:
@@ -59,7 +57,6 @@ class LatestTokenStatus:
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     usage_available: bool = False
-    missing_usage: bool = False
 
 
 class TokenTelemetry:
@@ -122,6 +119,4 @@ class TokenTelemetry:
             if state.cache_write_tokens:
                 cache += f" w{state.cache_write_tokens:,}"
             return f"tok {state.prompt_tokens:,}/{limit:,} ({percentage:.1f}%){cache}{suffix}"
-        if state.missing_usage:
-            return f"tok unavailable/{limit:,} (no usage)"
         return f"tok --/{limit:,} (--.-%)"

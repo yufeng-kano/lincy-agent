@@ -27,7 +27,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from lincy.agent.responder import _advance_responder_cache_breakpoint
+from lincy.context.cache_breakpoints import advance_cache_breakpoint as _advance_responder_cache_breakpoint
 from lincy.context.builder import TURN_OVERLAY_METADATA_KEY, ContextBuilder
 from lincy.context.conversation import Conversation
 from lincy.core.config import resolve_llm_config
@@ -78,11 +78,9 @@ def _make_builder(
 ) -> ContextBuilder:
     builder = ContextBuilder(
         system_prompt="You are a concise test assistant. " + SYSTEM_FILLER,
-        timezone="Asia/Taipei",
         agent_os_dir=tmp_path,
         boot_files=["memory/agent/context.md"],
         preserve_turns=8,
-        provider="openrouter",
         cache_ttl=CACHE_TTL,
     )
     builder.reload_boot_files()

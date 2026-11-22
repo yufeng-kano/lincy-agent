@@ -11,7 +11,6 @@ from .metadata import SKILL_ENTRY_FILE, SkillMetadata, parse_skill_frontmatter
 
 BUILTIN_SKILLS_DIR = "kernel/builtin-skills"
 PERSONAL_SKILLS_DIR = "personal-skills"
-PERSONAL_SKILLS_INDEX_REL_PATH = f"{PERSONAL_SKILLS_DIR}/index.md"
 
 
 def rebuild_personal_skills_index(agent_os_dir: Path) -> Path:

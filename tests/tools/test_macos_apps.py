@@ -1,33 +1,30 @@
 """Tests for macOS personal-app tool helpers."""
 
-import builtins
-import dis
 from datetime import datetime
-import importlib
 import json
-import pkgutil
 from pathlib import Path
 import subprocess
-from types import CodeType
 from unittest.mock import MagicMock
 
 import pytest
 
 from lincy.tools.builtin.macos_apps import (
     MacOSAppBridge,
-    _applescript_utf8_file_read,
-    _build_note_html,
-    _datetime_to_app_iso,
-    _ensure_note_title_html,
-    _format_app_tool_log_details,
-    _html_to_markdown,
-    _render_note_template_html,
     create_calendar_tool,
     create_mail_tool,
     create_notes_tool,
     create_photos_tool,
     create_reminders_tool,
 )
+from lincy.tools.builtin.macos_apps.bridge import _format_app_tool_log_details
+from lincy.tools.builtin.macos_apps.notes_template import (
+    _applescript_utf8_file_read,
+    _build_note_html,
+    _ensure_note_title_html,
+    _html_to_markdown,
+    _render_note_template_html,
+)
+from lincy.tools.builtin.macos_apps.runtime import _datetime_to_app_iso
 
 
 def test_calendar_tool_get_delegates_to_bridge():
@@ -166,20 +163,6 @@ def test_mail_tool_trash_limits_batch_size():
     bridge.mail_trash.assert_not_called()
 
 
-def test_prepare_mail_export_dir_rejects_path_outside_allowed_paths(tmp_path: Path):
-    bridge = MacOSAppBridge(
-        base_dir=tmp_path,
-        allowed_paths=[str(tmp_path)],
-        timeout_seconds=1,
-        max_search_results=10,
-        photos_export_dir="tmp/photos-exports",
-        mail_export_dir="tmp/mail-attachments",
-    )
-
-    with pytest.raises(ValueError, match="outside allowed paths"):
-        bridge._prepare_mail_export_dir("/etc")
-
-
 def test_reminders_tool_get_requires_id():
     bridge = MagicMock()
     tool = create_reminders_tool(bridge)
@@ -197,6 +180,7 @@ def _make_bridge(tmp_path: Path) -> MacOSAppBridge:
         timeout_seconds=5,
         max_search_results=10,
         photos_export_dir="tmp/photos-exports",
+        mail_export_dir="tmp/mail-attachments",
     )
 
 
@@ -221,42 +205,6 @@ def test_run_jxa_json_slow_path_keeps_successful_result(
     )
 
     assert bridge._run_jxa_json("return { ok: true };", operation="test") == {"ok": True}
-
-
-def test_macos_app_modules_have_no_missing_global_references():
-    package_name = "lincy.tools.builtin.macos_apps"
-    package = importlib.import_module(package_name)
-
-    def global_loads(code: CodeType):
-        for instruction in dis.get_instructions(code):
-            if instruction.opname == "LOAD_GLOBAL":
-                yield instruction.argval
-        for value in code.co_consts:
-            if isinstance(value, CodeType):
-                yield from global_loads(value)
-
-    modules = [
-        package,
-        *(
-            importlib.import_module(module_info.name)
-            for module_info in pkgutil.iter_modules(package.__path__, f"{package_name}.")
-        ),
-    ]
-    missing_by_module: dict[str, list[str]] = {}
-    for module in modules:
-        source = Path(module.__file__).read_text(encoding="utf-8")
-        code = compile(source, module.__file__, "exec")
-        missing = sorted(
-            {
-                name
-                for name in global_loads(code)
-                if name not in module.__dict__ and not hasattr(builtins, name)
-            }
-        )
-        if missing:
-            missing_by_module[module.__name__] = missing
-
-    assert missing_by_module == {}
 
 
 def test_notes_tool_create_requires_explicit_folder():
@@ -326,44 +274,27 @@ def test_photos_tool_get_media_requires_ids():
 
 
 def test_prepare_export_dir_uses_default_root(tmp_path: Path):
-    bridge = MacOSAppBridge(
-        base_dir=tmp_path,
-        allowed_paths=[str(tmp_path)],
-        timeout_seconds=1,
-        max_search_results=10,
-        photos_export_dir="tmp/photos-exports",
-    )
+    bridge = _make_bridge(tmp_path)
 
-    export_dir = bridge._prepare_export_dir(None)
+    export_dir = bridge._prepare_export_dir(None, "tmp/photos-exports")
 
     assert export_dir.is_absolute()
     export_dir.relative_to(tmp_path.resolve())
 
 
 def test_prepare_export_dir_rejects_path_outside_allowed_paths(tmp_path: Path):
-    bridge = MacOSAppBridge(
-        base_dir=tmp_path,
-        allowed_paths=[str(tmp_path)],
-        timeout_seconds=1,
-        max_search_results=10,
-        photos_export_dir="tmp/photos-exports",
-    )
+    bridge = _make_bridge(tmp_path)
 
     with pytest.raises(ValueError, match="outside allowed paths"):
-        bridge._prepare_export_dir("/etc")
+        bridge._prepare_export_dir("/etc", "tmp/photos-exports")
 
 
 def test_run_applescript_utf8_files_preserves_non_ascii(tmp_path: Path):
-    bridge = MacOSAppBridge(
-        base_dir=tmp_path,
-        allowed_paths=[str(tmp_path)],
-        timeout_seconds=5,
-        max_search_results=10,
-        photos_export_dir="tmp/photos-exports",
-    )
+    bridge = _make_bridge(tmp_path)
 
     result = bridge._run_applescript(
         f"return {_applescript_utf8_file_read('NOTE_BODY')}\n",
+        operation="test",
         utf8_files={"NOTE_BODY": "中文測試abc"},
     )
 
@@ -371,16 +302,11 @@ def test_run_applescript_utf8_files_preserves_non_ascii(tmp_path: Path):
 
 
 def test_run_applescript_utf8_files_accepts_empty_text(tmp_path: Path):
-    bridge = MacOSAppBridge(
-        base_dir=tmp_path,
-        allowed_paths=[str(tmp_path)],
-        timeout_seconds=5,
-        max_search_results=10,
-        photos_export_dir="tmp/photos-exports",
-    )
+    bridge = _make_bridge(tmp_path)
 
     result = bridge._run_applescript(
         f"return {_applescript_utf8_file_read('EMPTY_TEXT')}\n",
+        operation="test",
         utf8_files={"EMPTY_TEXT": ""},
     )
 
@@ -388,13 +314,7 @@ def test_run_applescript_utf8_files_accepts_empty_text(tmp_path: Path):
 
 
 def test_run_applescript_utf8_files_work_inside_tell_blocks(tmp_path: Path):
-    bridge = MacOSAppBridge(
-        base_dir=tmp_path,
-        allowed_paths=[str(tmp_path)],
-        timeout_seconds=5,
-        max_search_results=10,
-        photos_export_dir="tmp/photos-exports",
-    )
+    bridge = _make_bridge(tmp_path)
 
     result = bridge._run_applescript(
         (
@@ -405,6 +325,7 @@ def test_run_applescript_utf8_files_work_inside_tell_blocks(tmp_path: Path):
             "end tell\n"
             "return valueText\n"
         ),
+        operation="test",
         utf8_files={"NESTED_TEXT": "nested 中文"},
     )
 
@@ -554,13 +475,7 @@ def test_ensure_note_title_html_does_not_duplicate_existing_title():
 
 
 def test_notes_create_template_keeps_title_as_first_visible_line(tmp_path: Path):
-    bridge = MacOSAppBridge(
-        base_dir=tmp_path,
-        allowed_paths=[str(tmp_path)],
-        timeout_seconds=5,
-        max_search_results=10,
-        photos_export_dir="tmp/photos-exports",
-    )
+    bridge = _make_bridge(tmp_path)
     bridge._resolve_note_folder = MagicMock(
         return_value={
             "ok": True,

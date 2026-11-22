@@ -11,7 +11,6 @@ def _make_app_config(agent_os_dir: Path) -> AppConfig:
     return AppConfig.model_validate({
         "app": {
             "agent_os_dir": str(agent_os_dir),
-            "warn_on_failure": False,
         },
         "tools": {
             "allowed_paths": [],

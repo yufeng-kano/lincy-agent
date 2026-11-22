@@ -54,7 +54,7 @@ def create_agent_client(
                 supports_vision=llm_config.get_vision(),
                 supports_audio=llm_config.get_audio(),
                 provider=llm_config.provider,
-                model=getattr(llm_config, "model", None),
+                model=llm_config.model,
             )
         )
 
@@ -66,7 +66,7 @@ def create_agent_client(
 
 
 def _candidate_label(config: LLMConfig) -> str:
-    model = getattr(config, "model", "")
+    model = config.model
     if isinstance(model, str) and model:
         return f"{config.provider}:{model}"
     return config.provider

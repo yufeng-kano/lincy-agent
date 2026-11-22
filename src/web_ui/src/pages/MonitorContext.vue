@@ -360,11 +360,11 @@ onUnmounted(() => {
       <!-- 6. Footnote -->
       <div class="text-[11px] leading-relaxed text-[#6B7280]">
         <p>
-          Data source: the latest brain request in requests.jsonl, with its total calibrated against turns.jsonl's
-          max_prompt_tokens; the CJK char-rate is solved from that total, so per-item figures are estimates within a
-          few percent.
+          Data source: the latest brain request in requests.jsonl, with its total calibrated against that request's
+          prompt_tokens in responses.jsonl; the CJK char-rate is solved from that total, so per-item figures are
+          estimates within a few percent.
         </p>
-        <p v-if="!payload.calibrated" class="mt-1">Uncalibrated estimate (no completed turn record)</p>
+        <p v-if="!payload.calibrated" class="mt-1">Uncalibrated estimate (reported prompt tokens could not be reconciled)</p>
       </div>
     </div>
   </div>

@@ -24,10 +24,11 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from .apple_events import automation_problem
-from .runtime import _datetime_to_app_iso
+from .runtime import _datetime_to_app_iso, _unique_path
 
 MAIL_ROOT = Path.home() / "Library" / "Mail" / "V10"
 SCOPE_ORDER = ("inbox", "sent", "drafts", "junk", "trash", "outbox")
+MESSAGE_REF_RE = re.compile(r"mailmsg:(\d+)")
 # Outgoing scopes are dated by when the user sent them, the rest by arrival.
 _SENT_DATE_SCOPES = frozenset({"sent", "drafts", "outbox"})
 # Mail caches the IMAP SPECIAL-USE flags (RFC 6154) per mailbox in each
@@ -61,16 +62,6 @@ def mail_permission_problems(root: Path = MAIL_ROOT) -> list[str]:
     if automation:
         problems.append(automation)
     return problems
-
-
-def parse_message_ref(message_ref: str) -> int | None:
-    """Return the Envelope Index ROWID behind a 'mailmsg:<id>' ref.
-
-    A bare numeric id is accepted too, as the old JXA backend did, so ids the
-    agent stored from earlier output keep working.
-    """
-    match = re.fullmatch(r"(?:mailmsg:)?(\d+)", message_ref.strip())
-    return int(match.group(1)) if match else None
 
 
 class _HTMLText(HTMLParser):
@@ -203,16 +194,6 @@ def _unix_to_iso(value: int | None) -> str | None:
     if value is None:
         return None
     return _datetime_to_app_iso(datetime.fromtimestamp(value, tz=timezone.utc))
-
-
-def _unique_path(directory: Path, name: str) -> Path:
-    target = directory / name
-    stem, suffix = Path(name).stem, Path(name).suffix
-    counter = 2
-    while target.exists():
-        target = directory / f"{stem} ({counter}){suffix}"
-        counter += 1
-    return target
 
 
 class MailStore:
@@ -433,8 +414,12 @@ class MailStore:
         window = [self._row(row[2:], SCOPE_ORDER[row[0]]) for row in rows[:scan_limit]]
         return window, len(rows) > scan_limit
 
-    def message(self, connection: sqlite3.Connection, rowid: int) -> dict[str, Any] | None:
-        """Return one message row with every scope it belongs to, or None."""
+    def message(self, connection: sqlite3.Connection, message_ref: str) -> dict[str, Any] | None:
+        """Return the message behind a 'mailmsg:<ROWID>' ref with every scope it belongs to, or None."""
+        match = MESSAGE_REF_RE.fullmatch(message_ref.strip())
+        if match is None:
+            return None
+        rowid = int(match.group(1))
         row = connection.execute(
             f"SELECT {_MESSAGE_COLUMNS} FROM messages m {_MESSAGE_JOINS} WHERE m.ROWID = ?",
             (rowid,),

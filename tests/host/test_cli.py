@@ -1,22 +1,23 @@
 """lincy CLI: parser, HTTP subcommands against a fake server, error exit codes."""
 
+from types import SimpleNamespace
+
 import httpx
 import pytest
 
-from lincy.host import cli
+from lincy.host import cli, init
 from lincy.host.errors import WorkspaceNotReady
+from lincy.workspace import WorkspaceInitializer, WorkspaceManager
 
 
 def _health(**overrides):
     body = {
-        "status": "ok",
         "state": "ready",
         "pid": 42,
         "session_id": "s-1",
         "started_at": "2026-10-06T00:00:00+00:00",
         "git_sha": "aaaaaaa",
-        "upgrade": {"state": "idle", "from_sha": None, "to_sha": None, "error": None,
-                    "started_at": None},
+        "upgrade": {"state": "idle", "from_sha": None, "error": None},
         "web": "ready",
     }
     body.update(overrides)
@@ -126,8 +127,7 @@ def test_stop_posts_shutdown(server):
 
 
 def _upgrade_state(state, error=None):
-    upgrade = {"state": state, "from_sha": "a" * 40, "to_sha": None, "error": error,
-               "started_at": "t"}
+    upgrade = {"state": state, "from_sha": "a" * 40, "error": error}
     return (200, _health(upgrade=upgrade))
 
 
@@ -181,3 +181,17 @@ def test_service_dispatch(monkeypatch):
     monkeypatch.setattr(cli.service, "install", lambda: calls.append("install"))
     assert cli.main(["service", "install"]) == 0
     assert calls == ["install"]
+
+
+def test_init_on_kernel_below_migration_baseline_is_a_clean_error(monkeypatch, capsys, tmp_path):
+    agent_os_dir = tmp_path / "agent"
+    WorkspaceInitializer(WorkspaceManager(agent_os_dir)).create_structure()
+    (agent_os_dir / "kernel" / "info.yaml").write_text("version: 0.86.0\n")
+    config = SimpleNamespace(app=SimpleNamespace(timezone="UTC+8"), get_agent_os_dir=lambda: agent_os_dir)
+    monkeypatch.setattr(init, "load_config", lambda: config)
+    monkeypatch.setattr(init, "configure_runtime_timezone", lambda spec: spec)
+
+    assert cli.main(["init"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("Error: Kernel version 0.86.0")
+    assert "Traceback" not in err

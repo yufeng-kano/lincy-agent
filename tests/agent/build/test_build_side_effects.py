@@ -113,5 +113,6 @@ def test_build_resume_reads_session_without_writing(monkeypatch, tmp_path: Path)
 
     meta = SessionMetadata.model_validate_json((session_dir / "meta.json").read_text())
     assert meta.status == "active"
-    assert meta.message_count == 1
+    # The repaired history (dangling tool call dropped) is written back.
+    assert len((session_dir / "messages.jsonl").read_text().splitlines()) == 1
     built.close()

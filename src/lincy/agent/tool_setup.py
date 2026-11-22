@@ -19,6 +19,7 @@ from ..ui.claude_code_stream_json import (
     extract_text_from_claude_code_stream_json_lines,
 )
 from ..core.schema import AgentConfig, ToolsConfig
+from ..llm.schema import ToolDefinition, ToolParameter
 from ..gui import (
     GUIWorker,
     SCREENSHOT_BY_SUBAGENT_DEFINITION,
@@ -79,22 +80,46 @@ from ..tools.security import is_memory_write_shell_command
 
 logger = logging.getLogger(__name__)
 
-# These tools render their own progress, so a responder spinner obscures it.
-SPINNER_SUPPRESSED_TOOLS = frozenset({"gui_task"})
+# Pinned-context tools are built here rather than in a tool module; kept at
+# module level so their model-facing schema can be read without setup.
+PIN_CONTEXT_DEFINITION = ToolDefinition(
+    name="pin_context",
+    description=(
+        "Register a memory file to be auto-loaded at boot time. "
+        "Pinned files appear as context on every session start, "
+        "eliminating the need to search and read them each turn. "
+        "Takes effect on next session reload. Max 8 files."
+    ),
+    parameters={
+        "path": ToolParameter(
+            type="string",
+            description="Relative path under agent_os_dir (must start with memory/)",
+        ),
+        "reason": ToolParameter(
+            type="string",
+            description="Why this file should be loaded at boot",
+        ),
+    },
+    required=["path", "reason"],
+)
 
+UNPIN_CONTEXT_DEFINITION = ToolDefinition(
+    name="unpin_context",
+    description="Remove a file from boot-time auto-loading.",
+    parameters={
+        "path": ToolParameter(
+            type="string",
+            description="Relative path to unpin",
+        ),
+    },
+    required=["path"],
+)
 
-def should_skip_tool_spinner(name: str, arguments: dict[str, object], *, show_tool_use: bool) -> bool:
-    """Return whether a tool owns its execution progress display."""
-    if name in SPINNER_SUPPRESSED_TOOLS:
-        return True
-    if name != "execute_shell" or not show_tool_use:
-        return False
-    command = arguments.get("command")
-    if not isinstance(command, str):
-        return False
-    from ..tools import is_claude_code_stream_json_command
-
-    return is_claude_code_stream_json_command(command)
+LIST_PINNED_CONTEXT_DEFINITION = ToolDefinition(
+    name="list_pinned_context",
+    description="List all files currently pinned for boot-time loading.",
+    parameters={},
+)
 
 
 def resolve_memory_path(raw: str, agent_os_dir: Path) -> Path | None:
@@ -104,8 +129,6 @@ def resolve_memory_path(raw: str, agent_os_dir: Path) -> Path | None:
         normalized = normalized[2:]
     if normalized == "memory" or normalized.startswith("memory/"):
         candidate = agent_os_dir / normalized
-    elif normalized.startswith(".agent/memory/"):
-        candidate = agent_os_dir / normalized.removeprefix(".agent/")
     else:
         candidate = Path(raw)
         if not candidate.is_absolute():
@@ -302,7 +325,6 @@ def setup_tools(
                 max_response_chars=tools_config.web_fetch.max_response_chars,
                 max_response_bytes=tools_config.web_fetch.max_response_bytes,
                 user_agent=tools_config.web_fetch.user_agent,
-                allow_private_hosts=tools_config.web_fetch.allow_private_hosts,
                 summarizer=_summarizer,
             ),
             WEB_FETCH_DEFINITION,
@@ -320,7 +342,6 @@ def setup_tools(
                     timeout=tools_config.web_search.timeout,
                     default_max_results=tools_config.web_search.default_max_results,
                     max_results_limit=tools_config.web_search.max_results_limit,
-                    include_raw_content=tools_config.web_search.include_raw_content,
                 ),
                 WEB_SEARCH_DEFINITION,
             )
@@ -429,7 +450,6 @@ def setup_tools(
         unpin_context as _unpin_context,
         list_pinned_context as _list_pinned_context,
     )
-    from ..llm.schema import ToolDefinition, ToolParameter
 
     def _handle_pin_context(path: str, reason: str = "") -> str:
         from datetime import datetime, timezone
@@ -449,50 +469,17 @@ def setup_tools(
     registry.register(
         "pin_context",
         _handle_pin_context,
-        ToolDefinition(
-            name="pin_context",
-            description=(
-                "Register a memory file to be auto-loaded at boot time. "
-                "Pinned files appear as context on every session start, "
-                "eliminating the need to search and read them each turn. "
-                "Takes effect on next session reload. Max 8 files."
-            ),
-            parameters={
-                "path": ToolParameter(
-                    type="string",
-                    description="Relative path under agent_os_dir (must start with memory/)",
-                ),
-                "reason": ToolParameter(
-                    type="string",
-                    description="Why this file should be loaded at boot",
-                ),
-            },
-            required=["path", "reason"],
-        ),
+        PIN_CONTEXT_DEFINITION,
     )
     registry.register(
         "unpin_context",
         _handle_unpin_context,
-        ToolDefinition(
-            name="unpin_context",
-            description="Remove a file from boot-time auto-loading.",
-            parameters={
-                "path": ToolParameter(
-                    type="string",
-                    description="Relative path to unpin",
-                ),
-            },
-            required=["path"],
-        ),
+        UNPIN_CONTEXT_DEFINITION,
     )
     registry.register(
         "list_pinned_context",
         _handle_list_pinned_context,
-        ToolDefinition(
-            name="list_pinned_context",
-            description="List all files currently pinned for boot-time loading.",
-            parameters={},
-        ),
+        LIST_PINNED_CONTEXT_DEFINITION,
     )
 
     if contact_map is not None:

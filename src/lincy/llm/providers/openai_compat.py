@@ -118,8 +118,6 @@ def _filter_empty_thinking(details: list[dict[str, Any]] | None) -> list[dict[st
 class OpenAICompatibleClient:
     """Base class for providers using OpenAI-compatible /chat/completions."""
 
-    response_type = OpenAIResponse
-
     def __init__(self, *, model: str, base_url: str, max_tokens: int | None = None, max_completion_tokens: int | None = None, request_timeout: float, reasoning_effort: str | None = None, temperature: float | None = None):
         self.model = model
         self.base_url = base_url
@@ -234,7 +232,7 @@ class OpenAICompatibleClient:
 
     def _complete(self, request: OpenAIRequest) -> LLMResponse:
         payload, headers = self._do_post(request)
-        result = self._parse_response(self.response_type.model_validate(payload))
+        result = self._parse_response(OpenAIResponse.model_validate(payload))
         result.served_upstream = self._served_upstream(headers)
         return result
 

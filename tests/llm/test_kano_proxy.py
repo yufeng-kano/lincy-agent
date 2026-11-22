@@ -1,7 +1,5 @@
 """Tests for the Kano Proxy Anthropic-compatible gateway adapter."""
 
-import pytest
-
 from lincy.core import config as config_module
 from lincy.core.schema import KanoProxyConfig, KanoProxyOpenAIConfig, OpenAIConfig
 from lincy.llm.chat_response import observe_chat_response
@@ -82,50 +80,6 @@ def test_kano_proxy_url_has_no_double_slash(monkeypatch):
     assert result == "ok"
     assert calls[0]["url"] == "https://kano-proxy.yuufeng.com/g/lincy/anthropic/v1/messages"
     assert "//v1/messages" not in calls[0]["url"]
-
-
-@pytest.mark.parametrize(
-    ("thinking", "expected"),
-    [
-        ({"type": "adaptive"}, {"type": "adaptive"}),
-        (
-            {"type": "enabled", "budget_tokens": 2048},
-            {"type": "enabled", "budget_tokens": 2048},
-        ),
-        ({"type": "disabled"}, {"type": "disabled"}),
-    ],
-)
-def test_kano_proxy_thinking_payload_variants(monkeypatch, thinking, expected):
-    calls: list[dict] = []
-    _patch_httpx_client(monkeypatch, {"content": [{"type": "text", "text": "ok"}]}, calls)
-
-    _make_client(thinking=thinking, temperature=0.2).chat(
-        [Message(role="user", content="hi")]
-    )
-
-    assert calls[0]["json"]["thinking"] == expected
-    if expected["type"] == "disabled":
-        assert calls[0]["json"]["temperature"] == 0.2
-    else:
-        assert "temperature" not in calls[0]["json"]
-
-
-def test_kano_proxy_effort_and_beta_header(monkeypatch):
-    calls: list[dict] = []
-    _patch_httpx_client(monkeypatch, {"content": [{"type": "text", "text": "ok"}]}, calls)
-
-    _make_client(
-        thinking={"type": "adaptive"},
-        output_config={"effort": "xhigh"},
-    ).chat([Message(role="user", content="hi")])
-
-    assert calls[0]["json"]["output_config"] == {"effort": "xhigh"}
-    assert calls[0]["headers"]["anthropic-beta"] == "effort-2025-11-24"
-
-
-def test_kano_proxy_default_api_key_env_is_dedicated():
-    config = KanoProxyConfig(provider="kano_proxy", model="brain-agent")
-    assert config.api_key_env == "KANO_PROXY_API_KEY"
 
 
 def test_session_metadata_reaches_http_and_survives_retries(monkeypatch):

@@ -1,8 +1,7 @@
-from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from lincy.agent.core import _run_responder
+from lincy.agent.responder import _run_responder
 from lincy.agent.skill_governance import (
     SKILL_PREREQUISITE_TOOL_NAME,
     SkillGovernanceRegistry,
@@ -24,7 +23,6 @@ _DISCORD_GOVERNANCE = SkillGovernanceConfig(
             skill="discord-messaging",
             tool="send_message",
             when={"channel": "discord"},
-            enforcement="require_context",
         ),
     ],
 )
@@ -47,7 +45,6 @@ def _write_discord_skill(tmp_path: Path) -> Path:
 
 def _console():
     console = MagicMock()
-    console.spinner.side_effect = lambda *a, **k: nullcontext()
     console.debug = False
     console.show_tool_use = False
     return console
@@ -167,55 +164,17 @@ def test_skill_registry_matches_conditional_send_message(tmp_path: Path):
     assert registry.note_loaded_guide(path=str(guide_path)) == "discord-messaging"
 
 
-def test_meta_yaml_fallback_when_skill_md_absent(tmp_path: Path):
-    """Legacy meta.yaml should work when SKILL.md is missing."""
-    skill_dir = tmp_path / "kernel" / "builtin-skills" / "discord-messaging"
-    skill_dir.mkdir(parents=True)
-    (skill_dir / "guide.md").write_text("discord guide body", encoding="utf-8")
-    (skill_dir / "meta.yaml").write_text(
-        "id: discord-messaging\nguide: guide.md\n",
-        encoding="utf-8",
-    )
-
-    registry = SkillGovernanceRegistry.load(
-        tmp_path, governance_config=_DISCORD_GOVERNANCE,
-    )
-    requirements = registry.requirements_for_tool_call(
-        ToolCall(id="t1", name="send_message", arguments={"channel": "discord", "body": "hi"}),
-    )
-    assert len(requirements) == 1
-    assert requirements[0].skill_name == "discord-messaging"
-
-
 def test_skill_md_invalid_frontmatter_skipped(tmp_path: Path):
-    """SKILL.md with invalid frontmatter should be skipped (no meta.yaml fallback)."""
+    """SKILL.md with invalid frontmatter should be skipped."""
     skill_dir = tmp_path / "kernel" / "builtin-skills" / "bad-skill"
     skill_dir.mkdir(parents=True)
     (skill_dir / "SKILL.md").write_text("# No frontmatter at all\nHello", encoding="utf-8")
-    # Even if meta.yaml exists, SKILL.md takes precedence and fails
-    (skill_dir / "meta.yaml").write_text("id: bad-skill\nguide: guide.md\n", encoding="utf-8")
 
     config = SkillGovernanceConfig(external_skills_dir=None)
     registry = SkillGovernanceRegistry.load(tmp_path, governance_config=config)
     assert registry.requirements_for_tool_call(
         ToolCall(id="t1", name="anything", arguments={}),
     ) == []
-
-
-def test_skill_md_wins_over_meta_yaml(tmp_path: Path):
-    """When both SKILL.md and meta.yaml exist, SKILL.md is used."""
-    skill_dir = tmp_path / "kernel" / "builtin-skills" / "dual"
-    skill_dir.mkdir(parents=True)
-    (skill_dir / "SKILL.md").write_text(
-        '---\nname: dual\ndescription: "from SKILL.md"\n---\nBody',
-        encoding="utf-8",
-    )
-    (skill_dir / "meta.yaml").write_text("id: dual-legacy\nguide: guide.md\n", encoding="utf-8")
-
-    config = SkillGovernanceConfig(external_skills_dir=None)
-    registry = SkillGovernanceRegistry.load(tmp_path, governance_config=config)
-    # Should use name from SKILL.md, not meta.yaml
-    assert registry.note_loaded_guide(path=str(skill_dir / "SKILL.md")) == "dual"
 
 
 def test_three_root_priority(tmp_path: Path):
@@ -696,30 +655,3 @@ def test_compaction_drops_guide_and_next_turn_reinjects(tmp_path: Path):
 
     assert second_response.finish_reason != "error"
     assert len(second_client.calls) == 3
-
-
-def test_old_skill_id_in_conversation_still_recognized(tmp_path: Path):
-    """Backward compat: old conversations with skill_id should still work."""
-    _write_discord_skill(tmp_path)
-    skill_registry = SkillGovernanceRegistry.load(
-        tmp_path, governance_config=_DISCORD_GOVERNANCE,
-    )
-
-    conversation = Conversation()
-    conversation.add("user", "hello", channel="discord", sender="alice")
-
-    # Simulate old-format injected guide using skill_id
-    old_call = ToolCall(
-        id="old_skill_001",
-        name=SKILL_PREREQUISITE_TOOL_NAME,
-        arguments={"skill_id": "discord-messaging", "path": "kernel/builtin-skills/discord-messaging/SKILL.md"},
-    )
-    conversation.add_assistant_with_tools(None, [old_call])
-    conversation.add_tool_result(
-        old_call.id,
-        SKILL_PREREQUISITE_TOOL_NAME,
-        "[Required Skill Guide Loaded]\nskill_id: discord-messaging\ndiscord guide body",
-    )
-
-    loaded = skill_registry.loaded_skill_names_from_conversation(conversation)
-    assert "discord-messaging" in loaded

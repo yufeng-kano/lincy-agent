@@ -14,11 +14,7 @@ import pytest
 
 from lincy.core.schema import ShellHandoffConfig, ShellHandoffRuleConfig
 from lincy.core.config import load_config
-from lincy.tools.builtin.shell_task import (
-    SHELL_TASK_DEFINITION,
-    ShellTaskManager,
-    create_shell_task,
-)
+from lincy.tools.builtin.shell_task import ShellTaskManager, create_shell_task
 from lincy.tools.executor import ShellExecutor
 
 
@@ -80,18 +76,9 @@ def _make_waiting_input_handoff(grace_seconds: float = 0.05) -> ShellHandoffConf
     )
 
 
-class TestShellTaskDefinition:
-    def test_name_and_params(self):
-        assert SHELL_TASK_DEFINITION.name == "shell_task"
-        assert "requires user action" in SHELL_TASK_DEFINITION.description
-        assert "command" in SHELL_TASK_DEFINITION.parameters
-        assert "timeout" in SHELL_TASK_DEFINITION.parameters
-        assert SHELL_TASK_DEFINITION.required == ["command"]
-
-
 class TestShellTaskManager:
     def test_start_session_removes_failed_session(self):
-        manager = ShellTaskManager(max_concurrent=1)
+        manager = ShellTaskManager(ui_sink=_UiSinkStub(), max_concurrent=1)
 
         class _BrokenSession:
             session_id = "sh_9999"
@@ -102,7 +89,7 @@ class TestShellTaskManager:
         with pytest.raises(RuntimeError, match="boom"):
             manager.start_session(_BrokenSession())
 
-        assert manager.format_status() == "No active shell sessions."
+        assert manager.list_sessions() == []
 
 
 class TestCreateShellTask:
@@ -110,7 +97,7 @@ class TestCreateShellTask:
         queue = _QueueStub()
         fn = create_shell_task(
             queue=queue,
-            ui_sink=None,
+            manager=ShellTaskManager(ui_sink=_UiSinkStub()),
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
         )
@@ -131,7 +118,7 @@ class TestCreateShellTask:
         queue = _QueueStub()
         fn = create_shell_task(
             queue=queue,
-            ui_sink=None,
+            manager=ShellTaskManager(ui_sink=_UiSinkStub()),
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
         )
@@ -145,10 +132,9 @@ class TestCreateShellTask:
         queue = _QueueStub()
         fn = create_shell_task(
             queue=queue,
-            ui_sink=None,
+            manager=ShellTaskManager(ui_sink=_UiSinkStub(), max_concurrent=1),
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
-            max_concurrent=1,
         )
 
         first = fn(command=_python_command("""
@@ -163,13 +149,12 @@ class TestCreateShellTask:
 
     def test_shutdown_rejects_new_work(self, tmp_path: Path):
         queue = _QueueStub()
-        manager = ShellTaskManager(max_concurrent=1)
+        manager = ShellTaskManager(ui_sink=_UiSinkStub(), max_concurrent=1)
         fn = create_shell_task(
             queue=queue,
-            ui_sink=None,
+            manager=manager,
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
-            manager=manager,
         )
 
         manager.shutdown()
@@ -182,7 +167,7 @@ class TestCreateShellTask:
         queue = _QueueStub()
         fn = create_shell_task(
             queue=queue,
-            ui_sink=None,
+            manager=ShellTaskManager(ui_sink=_UiSinkStub()),
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
         )
@@ -205,7 +190,7 @@ class TestCreateShellTask:
         queue = _QueueStub()
         fn = create_shell_task(
             queue=queue,
-            ui_sink=None,
+            manager=ShellTaskManager(ui_sink=_UiSinkStub()),
             cwd_provider=lambda: current_cwd["value"],
             agent_os_dir=tmp_path,
         )
@@ -227,13 +212,12 @@ class TestCreateShellTask:
 
     def test_shutdown_kills_active_background_process(self, tmp_path: Path):
         queue = _QueueStub()
-        manager = ShellTaskManager(max_concurrent=1)
+        manager = ShellTaskManager(ui_sink=_UiSinkStub(), max_concurrent=1)
         fn = create_shell_task(
             queue=queue,
-            ui_sink=None,
+            manager=manager,
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
-            manager=manager,
         )
         pid_file = tmp_path / "shell.pid"
 
@@ -263,10 +247,9 @@ class TestCreateShellTask:
     def test_grace_seconds_prevents_transient_false_positive(self, tmp_path: Path):
         queue = _QueueStub()
         ui_sink = _UiSinkStub()
-        manager = ShellTaskManager(max_concurrent=1, ui_sink=ui_sink)
+        manager = ShellTaskManager(ui_sink=ui_sink, max_concurrent=1)
         fn = create_shell_task(
             queue=queue,
-            ui_sink=ui_sink,
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
             handoff=_make_waiting_input_handoff(grace_seconds=0.5),
@@ -284,10 +267,9 @@ class TestCreateShellTask:
     def test_emits_warning_and_accepts_input_for_waiting_session(self, tmp_path: Path):
         queue = _QueueStub()
         ui_sink = _UiSinkStub()
-        manager = ShellTaskManager(max_concurrent=1, ui_sink=ui_sink)
+        manager = ShellTaskManager(ui_sink=ui_sink, max_concurrent=1)
         fn = create_shell_task(
             queue=queue,
-            ui_sink=ui_sink,
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
             handoff=_make_waiting_input_handoff(),
@@ -307,8 +289,8 @@ class TestCreateShellTask:
         warning = ui_sink.events[0]
         assert "Waiting for input" in warning.message
         assert "Enter authorization code:" in warning.message
-        status = manager.format_status()
-        assert "State: waiting_user_input" in status
+        [snapshot] = manager.list_sessions()
+        assert snapshot["state"] == "waiting_user_input"
 
         forwarded = manager.send_input("123456")
         assert "Forwarded input to shell session sh_" in forwarded
@@ -321,10 +303,9 @@ class TestCreateShellTask:
     def test_can_target_session_explicitly(self, tmp_path: Path):
         queue = _QueueStub()
         ui_sink = _UiSinkStub()
-        manager = ShellTaskManager(max_concurrent=2, ui_sink=ui_sink)
+        manager = ShellTaskManager(ui_sink=ui_sink, max_concurrent=2)
         fn = create_shell_task(
             queue=queue,
-            ui_sink=ui_sink,
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
             handoff=_make_waiting_input_handoff(),
@@ -360,10 +341,9 @@ class TestCreateShellTask:
         config = load_config("agent.yaml", apply_override=False)
         queue = _QueueStub()
         ui_sink = _UiSinkStub()
-        manager = ShellTaskManager(max_concurrent=1, ui_sink=ui_sink)
+        manager = ShellTaskManager(ui_sink=ui_sink, max_concurrent=1)
         fn = create_shell_task(
             queue=queue,
-            ui_sink=ui_sink,
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
             handoff=config.tools.shell.handoff,
@@ -388,7 +368,7 @@ class TestCreateShellTask:
         queue = _QueueStub()
         fn = create_shell_task(
             queue=queue,
-            ui_sink=None,
+            manager=ShellTaskManager(ui_sink=_UiSinkStub()),
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
             timeout=5,
@@ -405,57 +385,13 @@ class TestCreateShellTask:
         assert "chat-agent headless shell blocked browser launcher" in msg.content
         assert "osascript" in msg.content
 
-    def test_send_down_reaches_waiting_menu_session(self, tmp_path: Path):
-        config = load_config("agent.yaml", apply_override=False)
-        queue = _QueueStub()
-        ui_sink = _UiSinkStub()
-        manager = ShellTaskManager(max_concurrent=1, ui_sink=ui_sink)
-        fn = create_shell_task(
-            queue=queue,
-            ui_sink=ui_sink,
-            cwd_provider=lambda: tmp_path,
-            agent_os_dir=tmp_path,
-            handoff=config.tools.shell.handoff,
-            manager=manager,
-            timeout=5,
-        )
-
-        output = fn(command=_python_command("""
-            import sys
-            import termios
-            import time
-            import tty
-
-            fd = sys.stdin.fileno()
-            old = termios.tcgetattr(fd)
-            print('? Choose one  [Use arrows to move, type to filter]', flush=True)
-            try:
-                tty.setraw(fd)
-                value = sys.stdin.buffer.read(3)
-            finally:
-                termios.tcsetattr(fd, termios.TCSADRAIN, old)
-            print(value.hex(), flush=True)
-            time.sleep(0.1)
-        """))
-
-        assert "[SHELL DISPATCHED]" in output
-        assert ui_sink.wait_for_count(1)
-        assert "Waiting for input" in ui_sink.events[0].message
-        result = manager.send_down()
-        assert result == "Sent Down to shell session sh_0001."
-        assert queue.wait_for_count(1)
-        msg = queue.items[0]
-        assert "1b5b42" in msg.content
-        manager.shutdown()
-
     def test_send_tab_reaches_waiting_menu_session(self, tmp_path: Path):
         config = load_config("agent.yaml", apply_override=False)
         queue = _QueueStub()
         ui_sink = _UiSinkStub()
-        manager = ShellTaskManager(max_concurrent=1, ui_sink=ui_sink)
+        manager = ShellTaskManager(ui_sink=ui_sink, max_concurrent=1)
         fn = create_shell_task(
             queue=queue,
-            ui_sink=ui_sink,
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
             handoff=config.tools.shell.handoff,
@@ -484,7 +420,7 @@ class TestCreateShellTask:
         assert "[SHELL DISPATCHED]" in output
         assert ui_sink.wait_for_count(1)
         assert "Waiting for input" in ui_sink.events[0].message
-        result = manager.send_tab()
+        result = manager.send_key("tab")
         assert result == "Sent Tab to shell session sh_0001."
         assert queue.wait_for_count(1)
         msg = queue.items[0]
@@ -498,10 +434,9 @@ class TestCreateShellTask:
         config = load_config("agent.yaml", apply_override=False)
         queue = _QueueStub()
         ui_sink = _UiSinkStub()
-        manager = ShellTaskManager(max_concurrent=1, ui_sink=ui_sink)
+        manager = ShellTaskManager(ui_sink=ui_sink, max_concurrent=1)
         fn = create_shell_task(
             queue=queue,
-            ui_sink=ui_sink,
             cwd_provider=lambda: tmp_path,
             agent_os_dir=tmp_path,
             handoff=config.tools.shell.handoff,

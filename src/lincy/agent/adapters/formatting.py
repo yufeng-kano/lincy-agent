@@ -26,9 +26,7 @@ def format_attachment_lines(
         lines.append(line)
         if not local_path and attachment.get("url"):
             lines.append(f"{detail_prefix}url: {attachment['url']}")
-        if attachment.get("image_summary"):
-            lines.append(f"{detail_prefix}image_summary: {attachment['image_summary']}")
-        elif attachment.get("needs_summary") and local_path:
+        if attachment.get("needs_summary") and local_path:
             lines.append(
                 f"{detail_prefix}image_summary: [pending] Use read_image_by_subagent on {local_path}"
             )

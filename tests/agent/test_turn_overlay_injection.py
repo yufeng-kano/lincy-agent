@@ -8,12 +8,12 @@ every request, so earlier turns are never rewritten on the wire.
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from lincy.agent.core import AgentCore, _run_responder
+from lincy.agent.core import AgentCore
+from lincy.agent.responder import _run_responder
 from lincy.agent.note_store import NoteStore
 from lincy.agent.token_telemetry import LatestTokenStatus, TurnTokenUsage
 from lincy.agent.turn_context import TurnContext
@@ -75,15 +75,11 @@ def _make_core(tmp_path: Path) -> tuple[AgentCore, NoteStore, _FakeClient]:
     core.console = MagicMock()
     core.console.debug = False
     core.console.show_tool_use = False
-    core.console.spinner.side_effect = lambda *a, **k: nullcontext()
     core.config = SimpleNamespace(
-        context=SimpleNamespace(common_ground=SimpleNamespace(enabled=False)),
+        context=SimpleNamespace(common_ground=SimpleNamespace()),
         tools=SimpleNamespace(
             max_tool_iterations=5,
             memory_edit=SimpleNamespace(turn_retry_limit=1),
-        ),
-        features=SimpleNamespace(
-            send_message_batch_guidance=SimpleNamespace(enabled=False),
         ),
     )
     core.agent_os_dir = tmp_path
@@ -201,7 +197,7 @@ def test_overlay_absent_when_nothing_applies(tmp_path: Path):
     core.console = MagicMock()
     core.console.debug = False
     core.config = SimpleNamespace(
-        context=SimpleNamespace(common_ground=SimpleNamespace(enabled=False)),
+        context=SimpleNamespace(common_ground=SimpleNamespace()),
     )
     # core.agent_os_dir is unrelated to the builder's copy above; only used
     # here for _TurnMemorySnapshot's (unexercised) path bookkeeping.

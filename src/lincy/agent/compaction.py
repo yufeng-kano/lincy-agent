@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import logging
 from typing import Literal
 
+from ..context.builder import _RENDERED_STATIC_METADATA_KEY
 from ..context.conversation import split_turns
 from ..llm.schema import Message
 from ..session.schema import SessionEntry
@@ -13,7 +14,6 @@ from ..session.schema import SessionEntry
 logger = logging.getLogger(__name__)
 
 CompactionSource = Literal["compactor", "local", "local_fallback"]
-_RENDERED_STATIC_METADATA_KEY = "rendered_static"
 
 
 @dataclass(frozen=True)
@@ -73,25 +73,18 @@ class ContextCompactor:
         return ContextCompactionResult(True, removed, source, trigger, fallback)
 
     def compact_via_compactor_agent(
-        self, preserve_turns: int, *, trigger: str, fallback: bool = False,
+        self, agent, preserve_turns: int, *, trigger: str,
     ) -> ContextCompactionResult:
-        """Tier 2: LLM-summarize turns older than preserve_turns into one entry.
+        """Tier 1: LLM-summarize turns older than preserve_turns into one entry.
 
         Keeps the most recent preserve_turns turns verbatim (same window
         compact_local would keep) and replaces everything older with a
         single distilled summary message, so history is not lost outright.
-        ``fallback`` mirrors compact_local's flag: True when this tier only
-        ran after a higher tier failed.
         """
-        agent = getattr(self._core, "compactor_agent", None)
-        if agent is None:
-            return ContextCompactionResult(changed=False)
         previous = self._core.conversation.get_messages()
         turns = split_turns(previous)
         if len(turns) <= preserve_turns:
-            return ContextCompactionResult(
-                False, source="compactor", trigger=trigger, fallback=fallback,
-            )
+            return ContextCompactionResult(False, source="compactor", trigger=trigger)
         old_entries = [entry for turn in turns[:-preserve_turns] for entry in turn]
         kept_entries = [entry for turn in turns[-preserve_turns:] for entry in turn]
         summary = agent.summarize(old_entries)
@@ -114,16 +107,16 @@ class ContextCompactor:
             removed_messages=max(len(previous) - len(new_entries), 0),
             source="compactor",
             trigger=trigger,
-            fallback=fallback,
         )
 
     def compact(self, *, preserve_turns: int, trigger: str) -> ContextCompactionResult:
         # Tier 1: compactor agent summarization.
         higher_tier_failed = False
-        if getattr(self._core, "compactor_agent", None) is not None:
+        agent = getattr(self._core, "compactor_agent", None)
+        if agent is not None:
             try:
                 result = self.compact_via_compactor_agent(
-                    preserve_turns, trigger=trigger, fallback=higher_tier_failed,
+                    agent, preserve_turns, trigger=trigger,
                 )
                 if result.changed:
                     self.record_result(result)
@@ -173,8 +166,8 @@ class ContextCompactor:
 
     def run_manual_compact(self) -> ContextCompactionResult:
         result = self.compact(preserve_turns=self._core.builder.preserve_turns, trigger="manual")
-        if result.changed and self._core.session_mgr is not None:
-            self._core.session_mgr.finalize("compacted")
-            self._core.session_mgr.create(self._core.user_id, self._core.display_name)
-            self._core.conversation.set_on_message(self._core.session_mgr.append_message)
+        if result.changed:
+            # A restart resumes the newest session, so it must carry the
+            # summary and kept turns, not start empty.
+            self._core._rotate_session("compacted")
         return result

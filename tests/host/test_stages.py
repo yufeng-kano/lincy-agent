@@ -52,6 +52,13 @@ def test_pydantic_error_is_config_invalid(env, monkeypatch):
         stages.validate(new_session=False, resume_id=None)
 
 
+def test_profile_value_error_is_config_invalid(env, monkeypatch):
+    # validate_reasoning raises plain ValueError; it must not escape as a traceback.
+    monkeypatch.setattr(stages, "load_config", _raise(ValueError("reasoning is configured but")))
+    with pytest.raises(ConfigInvalid, match="^Config error: reasoning is configured but$"):
+        stages.validate(new_session=False, resume_id=None)
+
+
 def test_system_exit_from_config_loader_is_config_invalid(env, monkeypatch):
     monkeypatch.setattr(stages, "load_config", _raise(SystemExit("Config error: no such llm")))
     with pytest.raises(ConfigInvalid, match="^Config error: no such llm$"):
@@ -85,7 +92,6 @@ def test_valid_env_creates_user_memory(env):
     assert (result.user_id, result.display_name) == ("yufeng", "yufeng")
     assert (env.agent_os_dir / "memory" / "people" / "yufeng").is_dir()
     assert result.upgrade_message == ""
-    assert result.timezone == "UTC+8"
 
 
 def test_session_choice(env):
@@ -160,3 +166,10 @@ def test_upgrade_notice_survives_until_the_real_start(env, monkeypatch):
     stages.upgrade_notice.clear(env.agent_os_dir)
     third = stages.validate(new_session=False, resume_id=None)
     assert third.upgrade_message == ""
+
+
+def test_kernel_below_migration_baseline_is_workspace_not_ready(env):
+    info = env.agent_os_dir / "kernel" / "info.yaml"
+    info.write_text("version: 0.86.0\n")
+    with pytest.raises(WorkspaceNotReady, match="older than the migration baseline"):
+        stages.validate(new_session=False, resume_id=None)

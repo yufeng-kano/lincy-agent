@@ -9,7 +9,7 @@ from unittest.mock import call, patch
 import pytest
 
 from lincy.gui.desktop import StaleIndexError, StateReadError
-from lincy.gui.manager import _ONE_TOOL_ERROR, _STALE_STUB_SUFFIX, GUIManager, MANAGER_TOOLS
+from lincy.gui.manager import _ONE_TOOL_ERROR, _STALE_STUB_SUFFIX, GUIManager
 from lincy.gui.session import GUISessionStore
 from lincy.llm.schema import ContentPart, LLMResponse, Message, ToolCall
 
@@ -195,14 +195,6 @@ class TestOpeningMessage:
             "Default input source (already selected): com.apple.keylayout.ABC\n\n"
             "Current state:\nState 1\nWindow: after prepare #1"
         )
-
-    def test_tools_are_static_and_wait_can_be_disabled(self, tmp_path):
-        client = FakeClient([done()])
-        manager, _ = make_manager(tmp_path, client, allow_wait_tool=False)
-        manager.execute_task("Anything")
-        names = [t.name for t in client.seen_tools[0]]
-        assert "wait" not in names
-        assert names == [t.name for t in MANAGER_TOOLS if t.name != "wait"]
 
 
 class TestActions:
@@ -393,10 +385,13 @@ class TestPause:
 
 
 class TestPacingAndCancel:
-    def test_wait_returns_fresh_state_and_can_be_cancelled(self, tmp_path):
+    def test_step_delay_can_be_cancelled(self, tmp_path):
         cancel = threading.Event()
-        client = FakeClient([tool("wait", seconds=5.0), done()])
-        manager, _ = make_manager(tmp_path, client, is_cancel_requested=cancel.is_set)
+        client = FakeClient([tool("get_state"), done()])
+        manager, _ = make_manager(
+            tmp_path, client, is_cancel_requested=cancel.is_set,
+            step_delay_min=5.0, step_delay_max=5.0,
+        )
         timer = threading.Timer(0.1, cancel.set)
         start = time.monotonic()
         timer.start()

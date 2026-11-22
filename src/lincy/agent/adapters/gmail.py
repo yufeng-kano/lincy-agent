@@ -333,7 +333,7 @@ class GmailAdapter:
     """
 
     channel_name = "gmail"
-    priority = 1  # same as LINE
+    priority = 1  # same as Discord
 
     def __init__(
         self,

@@ -60,6 +60,7 @@ def _run(tmp_path: Path, client: _Client, registry: MagicMock) -> bool:
         registry,
         MagicMock(),
         missing_targets=[TARGET],
+        reminder_text="[MEMORY SYNC - STATE REFRESH]",
         max_retries=1,
     )
 

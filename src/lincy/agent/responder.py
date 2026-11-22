@@ -21,7 +21,7 @@ from ..llm.base import LLMClient
 from ..llm.schema import Message, ToolCall, ToolDefinition
 from ..memory import is_failed_memory_edit_result, summarize_memory_edit_failure
 from ..tools import ToolRegistry
-from .tool_setup import should_skip_tool_spinner
+from ..tools.registry import ToolResult
 from .run_helpers import (
     _debug_print_responder_output,
     _emit_reasoning_block_if_needed,
@@ -34,7 +34,6 @@ from .skill_governance import (
 from .ui_event_console import AgentUiPort
 
 logger = logging.getLogger(__name__)
-_STATE_COMMIT_TOOLS = frozenset({"agent_note", "memory_edit", "schedule_action"})
 _READ_ONLY_STATE_TOOL_ACTIONS = {
     "agent_note": frozenset({"list"}),
     "schedule_action": frozenset({"list"}),
@@ -73,8 +72,6 @@ class _CommonGroundTurnDebug:
 
 def _is_error_tool_result(result: object) -> bool:
     """Return True when a tool result is an error ToolResult."""
-    from ..tools.registry import ToolResult
-
     return isinstance(result, ToolResult) and result.is_error
 
 
@@ -175,10 +172,6 @@ def _format_memory_edit_failure_summaries(summaries: list[str]) -> str:
     return text
 
 
-# Compatibility aliases for scripts/tests that import private responder names.
-_advance_responder_cache_breakpoint = advance_cache_breakpoint
-
-
 def _maybe_defer_tool_round_for_skills(
     *,
     response: LLMResponse,
@@ -201,8 +194,6 @@ def _maybe_defer_tool_round_for_skills(
     injected = skill_registry.build_injected_guides(requirements)
     if not injected:
         return None
-
-    from ..tools.registry import ToolResult
 
     deferral_text = build_skill_deferral_text(
         missing_skill_names=[item.skill_name for item in injected],
@@ -252,8 +243,7 @@ def _run_responder(
     """Run responder with the tool-call loop and return the final response."""
     def _call_model(call_messages: list[Message]) -> LLMResponse:
         _raise_if_cancel_requested(is_cancel_requested, on_pending=on_cancel_pending)
-        with console.spinner():
-            model_response = client.chat_with_tools(call_messages, tools)
+        model_response = client.chat_with_tools(call_messages, tools)
         if on_model_response is not None:
             on_model_response(model_response)
         _raise_if_cancel_requested(is_cancel_requested, on_pending=on_cancel_pending)
@@ -266,7 +256,7 @@ def _run_responder(
         )
         return model_response
 
-    messages = _advance_responder_cache_breakpoint(messages)
+    messages = advance_cache_breakpoint(messages)
     response = _call_model(messages)
 
     memory_edit_turn_fail_streak = 0
@@ -312,53 +302,17 @@ def _run_responder(
         if deferred_results is not None:
             tool_results_this_round = deferred_results
             messages = builder.build(conversation)
-            messages = _advance_responder_cache_breakpoint(messages)
+            messages = advance_cache_breakpoint(messages)
             response = _call_model(messages)
             continue
 
-        # Split tool calls into concurrent-safe and sequential.
-        _is_safe = getattr(registry, "is_concurrency_safe", None)
-        concurrent_calls = [
-            tc for tc in response.tool_calls
-            if (
-                tc.name not in _STATE_COMMIT_TOOLS
-                and _is_safe
-                and registry.has_tool(tc.name)
-                and _is_safe(tc.name)
-            )
-        ]
-        sequential_calls = [
-            tc for tc in response.tool_calls
-            if tc not in concurrent_calls
-        ]
-
-        # Submit concurrent-safe calls to thread pool.
-        concurrent_results: dict[str, object] = {}
-        if concurrent_calls:
-            from concurrent.futures import ThreadPoolExecutor
-
-            with ThreadPoolExecutor(max_workers=len(concurrent_calls)) as pool:
-                futures = {
-                    pool.submit(registry.execute, tc): tc
-                    for tc in concurrent_calls
-                }
-                for future in futures:
-                    tc = futures[future]
-                    console.print_tool_call(tc)
-                for future in futures:
-                    tc = futures[future]
-                    concurrent_results[tc.id] = future.result()
-
-        # Execute sequential calls with full logic (preemption, spinner, etc.).
         preempted = False
-        for tc_idx, tool_call in enumerate(sequential_calls):
+        for tc_idx, tool_call in enumerate(response.tool_calls):
             _raise_if_cancel_requested(
                 is_cancel_requested,
                 on_pending=on_cancel_pending,
             )
             if not registry.has_tool(tool_call.name):
-                from ..tools.registry import ToolResult
-
                 result = ToolResult(
                     f"Error: Unknown tool '{tool_call.name}'",
                     is_error=True,
@@ -378,8 +332,6 @@ def _run_responder(
                 and preempt_count < max_preempts
                 and check_preempt()
             ):
-                from ..tools.registry import ToolResult as _TR
-
                 preempt_count += 1
                 preempted = True
                 logger.info(
@@ -392,8 +344,8 @@ def _run_responder(
                     f"New inbound detected; preempting {tool_call.name}",
                 )
                 # Fill cancelled results for this and remaining sequential calls.
-                for remaining in sequential_calls[tc_idx:]:
-                    cancel_result = _TR(
+                for remaining in response.tool_calls[tc_idx:]:
+                    cancel_result = ToolResult(
                         "Error: preempted — new message arrived; action cancelled.",
                         is_error=True,
                     )
@@ -412,8 +364,6 @@ def _run_responder(
                 on_before_tool_call(tool_call)
 
             if state_commit_tracker.should_block(tool_call):
-                from ..tools.registry import ToolResult
-
                 repeated_state_commit_this_round = True
                 result = ToolResult(
                     _state_commit_tool_repeat_warning(tool_call.name),
@@ -433,8 +383,6 @@ def _run_responder(
                 continue
 
             if read_only_state_tool_tracker.should_block(tool_call):
-                from ..tools.registry import ToolResult
-
                 repeated_read_only_state_tool_this_round = True
                 result = ToolResult(
                     _read_only_state_tool_repeat_warning(tool_call.name),
@@ -453,16 +401,7 @@ def _run_responder(
                 tool_results_this_round[tool_call.id] = result
                 continue
 
-            skip_spinner = should_skip_tool_spinner(
-                tool_call.name,
-                tool_call.arguments,
-                show_tool_use=console.show_tool_use,
-            )
-            if skip_spinner:
-                result = registry.execute(tool_call)
-            else:
-                with console.spinner("Executing..."):
-                    result = registry.execute(tool_call)
+            result = registry.execute(tool_call)
             console.print_tool_result(tool_call, result.content)
             conversation.add_tool_result(tool_call.id, tool_call.name, result.content)
             tool_results_this_round[tool_call.id] = result
@@ -484,13 +423,6 @@ def _run_responder(
                 summary = summarize_memory_edit_failure(result.content)
                 if summary:
                     memory_edit_failure_summaries.append(summary)
-
-        # Collect concurrent results in original order.
-        for tc in concurrent_calls:
-            result = concurrent_results[tc.id]
-            console.print_tool_result(tc, result.content)
-            conversation.add_tool_result(tc.id, tc.name, result.content)
-            tool_results_this_round[tc.id] = result
 
         if preempted:
             # Roll back the round, then re-add with cleaned assistant
@@ -516,7 +448,7 @@ def _run_responder(
             # is gone (e.g. removed meanwhile) end the turn as before.
             if on_preempt is not None and on_preempt():
                 messages = builder.build(conversation)
-                messages = _advance_responder_cache_breakpoint(messages)
+                messages = advance_cache_breakpoint(messages)
                 response = _call_model(messages)
                 continue
             response.content = None
@@ -557,7 +489,7 @@ def _run_responder(
             memory_edit_turn_fail_streak = 0
 
         messages = builder.build(conversation)
-        messages = _advance_responder_cache_breakpoint(messages)
+        messages = advance_cache_breakpoint(messages)
         response = _call_model(messages)
 
     return response
@@ -586,8 +518,6 @@ def _build_common_ground_text(
         return None, base_debug
 
     cg_cfg = config.context.common_ground
-    if not cg_cfg.enabled:
-        return None, base_debug
     if debug_scope_id is None:
         return None, base_debug
     if debug_anchor_rev is None:

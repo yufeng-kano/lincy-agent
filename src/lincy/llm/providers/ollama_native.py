@@ -67,12 +67,9 @@ def _map_thinking(config: OllamaNativeConfig) -> bool | str:
     return thinking.effort
 
 
-# `_stage1_gather` is no longer produced (staged planning was removed) but
-# stays listed: sessions recorded before the removal still replay those pairs.
 _SYNTHETIC_TOOL_CONTEXT_NAMES = frozenset(
     {
         "read_startup_context",
-        "_stage1_gather",
         "_load_skill_prerequisite",
         "_load_common_ground_at_message_time",
     }
@@ -85,7 +82,7 @@ def _can_roundtrip_assistant_thinking(tool_calls: list[ToolCall] | None) -> bool
     Gemini-backed Ollama rejects assistant history that replays `thinking`
     alongside function calls missing `thoughtSignature`. Some upstream responses
     omit the signature entirely, so the adapter must drop thinking on replay
-    for those legacy/incomplete tool-call messages instead of re-sending an
+    for those unsigned tool-call messages instead of re-sending an
     invalid combination.
     """
     if not tool_calls:
@@ -127,16 +124,6 @@ class OllamaNativeClient:
             )
             for tool in tools
         ]
-
-    @staticmethod
-    def _repair_missing_tool_results(messages: list[Message]) -> list[Message]:
-        # Native Ollama history may include provider-generated orphan results;
-        # preserve them because dropping them changes the upstream replay.
-        return repair_missing_tool_results(
-            messages,
-            repair_names=True,
-            drop_orphans=False,
-        )
 
     @staticmethod
     def _split_content_parts(parts: list[ContentPart]) -> tuple[str | None, list[str]]:
@@ -204,7 +191,9 @@ class OllamaNativeClient:
         return payloads, idx, pending_images
 
     def _convert_messages(self, messages: list[Message]) -> list[OllamaNativeMessagePayload]:
-        messages = self._repair_missing_tool_results(messages)
+        # Native Ollama history may include provider-generated orphan results;
+        # preserve them because dropping them changes the upstream replay.
+        messages = repair_missing_tool_results(messages, repair_names=True, drop_orphans=False)
         result: list[OllamaNativeMessagePayload] = []
         pending_tool_images: list[str] = []
 

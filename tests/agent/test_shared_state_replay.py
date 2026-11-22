@@ -72,7 +72,6 @@ def test_replay_rebuilds_only_successful_send_message(tmp_path):
     stats = rebuild_shared_state_from_sessions(sessions_dir, store=store)
 
     assert stats.sessions_scanned == 1
-    assert stats.send_message_calls_seen == 2
     assert stats.send_message_successes_replayed == 1
     assert store.get_current_rev("discord:dm:123") == 1
 
@@ -120,6 +119,5 @@ def test_replay_single_body_recorded(tmp_path):
     store = SharedStateStore(tmp_path / "shared_state.json")
     stats = rebuild_shared_state_from_sessions(sessions_dir, store=store)
 
-    assert stats.send_message_calls_seen == 1
     assert stats.send_message_successes_replayed == 1
     assert store.get_current_rev("discord:dm:123") == 1

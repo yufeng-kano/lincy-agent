@@ -66,17 +66,6 @@ class ShellExecutor:
         """Current working directory."""
         return self._cwd
 
-    def is_blocked(self, command: str) -> str | None:
-        """Check if command matches any blacklist pattern.
-
-        Returns:
-            The matched pattern string if blocked, None otherwise.
-        """
-        for pattern in self._blacklist:
-            if pattern.search(command):
-                return pattern.pattern
-        return None
-
     def execute(
         self,
         command: str,

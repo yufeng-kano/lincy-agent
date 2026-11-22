@@ -29,11 +29,8 @@ const router = createRouter({
       name: 'chat',
       component: () => import('@/pages/ChatPage.vue'),
     },
-    {
-      path: '/settings',
-      name: 'settings',
-      component: () => import('@/pages/SettingsPlaceholder.vue'),
-    },
+    // Unknown paths (old bookmarks such as /settings) would render a blank page.
+    { path: '/:pathMatch(.*)*', redirect: '/monitor' },
   ],
 })
 

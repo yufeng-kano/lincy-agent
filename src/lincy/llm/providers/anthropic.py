@@ -81,10 +81,6 @@ class AnthropicClient:
                 })
         return result
 
-    @staticmethod
-    def _parse_response(response: AnthropicResponse) -> LLMResponse:
-        return parse_response(response)
-
     def _build_request(
         self,
         messages: list[Message],
@@ -133,7 +129,7 @@ class AnthropicClient:
         if response_schema is not None:
             raise ValueError("Anthropic provider does not support response_schema; use a provider with native structured outputs.")
         response, upstream = self._post(self._build_request(messages, temperature=temperature))
-        result = self._parse_response(response)
+        result = parse_response(response)
         result.served_upstream = upstream
         report_chat_response(result)
         return result.content or ""
@@ -145,6 +141,6 @@ class AnthropicClient:
         temperature: float | None = None,
     ) -> LLMResponse:
         response, upstream = self._post(self._build_request(messages, tools=tools, temperature=temperature))
-        result = self._parse_response(response)
+        result = parse_response(response)
         result.served_upstream = upstream
         return result

@@ -27,7 +27,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from lincy.agent.responder import _advance_responder_cache_breakpoint
+from lincy.context.cache_breakpoints import advance_cache_breakpoint as _advance_responder_cache_breakpoint
 from lincy.context.builder import ContextBuilder
 from lincy.context.conversation import Conversation
 from lincy.core.config import resolve_llm_config
@@ -80,11 +80,9 @@ def _write_boot_files(tmp_path: Path) -> None:
 def _make_builder(tmp_path: Path) -> ContextBuilder:
     builder = ContextBuilder(
         system_prompt="You are a concise test assistant. " + SYSTEM_FILLER,
-        timezone="Asia/Taipei",
         agent_os_dir=tmp_path,
         boot_files=["memory/agent/context.md"],
         preserve_turns=8,
-        provider="anthropic",
         cache_ttl=CACHE_TTL,
     )
     builder.reload_boot_files()
@@ -103,37 +101,6 @@ def _send(label: str, client, messages: list[Message]) -> LLMResponse:
         f"hit={ratio:>5.1f}%"
     )
     return response
-
-
-def _verify_payload_bp3(client, messages: list[Message]) -> bool:
-    """Verify BP3 cache_control survives the full Pydantic serialization pipeline.
-
-    This catches regressions where AnthropicMessagePayload coerces dicts
-    into Pydantic models that drop cache_control.
-    """
-    system, chat_msgs = client._convert_messages(messages)
-    serialized = client._serialize_messages(chat_msgs)
-
-    # Check system blocks
-    sys_bp = 0
-    if isinstance(system, list):
-        sys_bp = sum(1 for b in system if "cache_control" in b)
-
-    # Check chat messages for BP3
-    chat_bp = 0
-    for m in serialized:
-        if not isinstance(m.get("content"), list):
-            continue
-        for block in m["content"]:
-            cc = block.get("cache_control")
-            if cc is not None and cc:
-                chat_bp += 1
-
-    print(f"  Payload check: system BPs={sys_bp}, chat BPs={chat_bp}")
-    if chat_bp == 0:
-        print(f"  {FAIL}: BP3 cache_control lost in Pydantic serialization!")
-        return False
-    return True
 
 
 def _describe_bp(messages: list[Message], label: str = "BP") -> None:

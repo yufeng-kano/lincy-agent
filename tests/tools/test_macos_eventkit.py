@@ -25,6 +25,7 @@ def _bridge(tmp_path: Path, *, timeout_seconds: float = 5) -> MacOSAppBridge:
         timeout_seconds=timeout_seconds,
         max_search_results=10,
         photos_export_dir="tmp/photos-exports",
+        mail_export_dir="tmp/mail-attachments",
     )
 
 

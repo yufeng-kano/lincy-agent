@@ -24,28 +24,24 @@ _LIVE = {
 class _FakeCache:
     def __init__(self) -> None:
         self.live_soft_limit: int | None = None
+        self.dashboard_range: tuple[date, date] | None = None
 
     def get_live_status(self, soft_limit: int) -> dict:
         self.live_soft_limit = soft_limit
         return _LIVE
 
     def get_dashboard(self, date_from: date, date_to: date) -> DashboardSummary:
+        self.dashboard_range = (date_from, date_to)
         return DashboardSummary(
-            date_from=date_from,
-            date_to=date_to,
             total_cost=1.5,
             total_turns=3,
             total_sessions=1,
-            total_prompt_tokens=4000,
             read_cache_rate=0.5,
-            total_cache_read=2000,
             total_cache_write=100,
-            cache_hit_rate=0.9,
             write_cache_measurable=True,
             brain_read_cache_rate=0.95,
-            daily_costs=[{"date": date_from.isoformat(), "cost": 1.5, "turns": 3}],
+            daily_costs=[],
             pricing_sources=[],
-            pricing_stale=False,
         )
 
 
@@ -89,33 +85,17 @@ def test_live_passes_soft_limit_and_returns_cache_status(settings):
     assert cache.live_soft_limit == 128_000
 
 
-def test_dashboard_shape(settings):
-    client = _client(settings, WebState(cache=_FakeCache()))
+def test_dashboard_passes_range_and_returns_summary(settings):
+    cache = _FakeCache()
+    client = _client(settings, WebState(cache=cache))
 
     resp = client.get("/api/dashboard?from=2026-10-01&to=2026-10-06")
 
     assert resp.status_code == 200
+    assert cache.dashboard_range == (date(2026, 10, 1), date(2026, 10, 6))
     payload = resp.json()
-    assert payload["date_from"] == "2026-10-01"
-    assert payload["date_to"] == "2026-10-06"
     assert payload["total_cost"] == 1.5
-    assert set(payload) == {
-        "date_from",
-        "date_to",
-        "total_cost",
-        "total_turns",
-        "total_sessions",
-        "total_prompt_tokens",
-        "read_cache_rate",
-        "brain_read_cache_rate",
-        "total_cache_read",
-        "total_cache_write",
-        "cache_hit_rate",
-        "write_cache_measurable",
-        "daily_costs",
-        "pricing_sources",
-        "pricing_stale",
-    }
+    assert payload["brain_read_cache_rate"] == 0.95
 
 
 def test_cache_routes_return_503_until_cache_is_loaded(settings):
@@ -151,9 +131,22 @@ def test_spa_fallback_does_not_serve_files_outside_static_dir(settings, tmp_path
     assert resp.text == "<html>spa</html>"
 
 
-def test_removed_routes_fall_through_to_spa(settings):
+
+def test_dashboard_shape(settings):
+    # The dashboard SPA reads exactly these keys (SummaryCards, DailyCacheChart).
     client = _client(settings, WebState(cache=_FakeCache()))
 
-    # /health and /api/chat/* are gone; only the SPA fallback answers GETs now.
-    assert client.get("/health").text == "<html>spa</html>"
-    assert client.post("/api/chat/messages", json={"content": "hi"}).status_code == 405
+    resp = client.get("/api/dashboard?from=2026-10-01&to=2026-10-06")
+
+    assert resp.status_code == 200
+    assert set(resp.json()) == set([
+        "total_cost",
+        "total_turns",
+        "total_sessions",
+        "read_cache_rate",
+        "brain_read_cache_rate",
+        "total_cache_write",
+        "write_cache_measurable",
+        "daily_costs",
+        "pricing_sources",
+    ])

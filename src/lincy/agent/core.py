@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     from .compactor_agent import CompactorAgent
     from .scope import ScopeResolver
     from .shared_state import SharedStateStore
-    from ..brain_prompt_policy import BrainPromptPolicy
     from ..tools.builtin.recall import RecallAgent
     from ..worker.runner import WorkerRunner
 
@@ -46,12 +45,10 @@ from ..memory import (
 from ..memory.backup import MemoryBackupManager
 from ..session import SessionManager
 from ..session.schema import SessionEntry
-from ..skills import rebuild_personal_skills_index
 from ..timezone_utils import get_tz, now as tz_now
 from ..tools import FilteredToolRegistry, ToolRegistry
 from ..ui.sink import UiSink
 from ..workspace import WorkspaceManager
-from . import responder as _responder
 from .heartbeat import (
     apply_quiet_hours,
     make_heartbeat_message,
@@ -64,7 +61,7 @@ from .compaction import ContextCompactionResult, ContextCompactor
 from .requeue import RequeuePolicy, TurnFailureCategory, classify_turn_failure, should_requeue_failed_turn
 from .token_telemetry import LatestTokenStatus, TokenTelemetry, TurnTokenUsage
 from .queue import PersistentPriorityQueue, QueueItem
-from .responder import _CommonGroundTurnDebug, _build_common_ground_text
+from .responder import _CommonGroundTurnDebug, _build_common_ground_text, _run_responder
 from ..tools.builtin.recall import format_context_tail
 from .turn_overlay import RECALL_PREFETCH_METADATA_KEY, build_turn_overlay_metadata
 from .run_helpers import (
@@ -89,9 +86,6 @@ from .scope import DEFAULT_SCOPE_RESOLVER
 from .turn_context import ProactiveTurnYield, TurnContext
 from .turn_effects import analyze_turn_effects
 from ..turn_timing import TURN_PROCESSING_STARTED_AT_KEY, build_turn_timing_metadata
-
-# Re-exported for backward compatibility with tests importing from
-# lincy.agent.core. AgentCore itself does not use every symbol here.
 from .turn_runtime import (
     _TurnMemorySnapshot,
     _build_artifact_registry_sync_reminder,
@@ -148,11 +142,6 @@ def _ensure_turn_runtime_metadata(
         event_timestamp=event_timestamp,
         processing_started_at=processing_started_at,
     )
-
-
-def _run_responder(*args, **kwargs) -> LLMResponse:
-    """Compatibility wrapper for the responder loop implementation."""
-    return _responder._run_responder(*args, **kwargs)
 
 
 # Inbound channels that are not a person talking to the agent. They never
@@ -223,11 +212,8 @@ class AgentCore:
         worker_runner: "WorkerRunner | None" = None,
         compactor_agent: "CompactorAgent | None" = None,
         recall_agent: "RecallAgent | None" = None,
-        brain_prompt_policy: "BrainPromptPolicy | None" = None,
         ui_debug: bool = False,
         ui_show_tool_use: bool = False,
-        ui_timezone: str | None = None,
-        ui_gui_intent_max_chars: int | None = None,
         task_store: object | None = None,
         note_store: object | None = None,
     ):
@@ -241,15 +227,11 @@ class AgentCore:
         self.registry: ToolRegistry | FilteredToolRegistry = (
             FilteredToolRegistry(registry, excluded_tools) if excluded_tools else registry
         )
-        self.ui_sink = ui_sink
         self.console: AgentUiPort = UiEventConsole(
             ui_sink,
             debug=ui_debug,
             show_tool_use=ui_show_tool_use,
         )
-        if ui_timezone:
-            self.console.set_timezone(ui_timezone)
-        self.console.gui_intent_max_chars = ui_gui_intent_max_chars
         self.workspace = workspace
         self.config = config
         self.agent_os_dir = agent_os_dir
@@ -266,7 +248,6 @@ class AgentCore:
         self.scope_resolver = scope_resolver or DEFAULT_SCOPE_RESOLVER
         self.compactor_agent = compactor_agent
         self.recall_agent = recall_agent
-        self.brain_prompt_policy = brain_prompt_policy
         self.skill_registry = SkillGovernanceRegistry.load(
             agent_os_dir,
             governance_config=self.config.tools.skill_governance,
@@ -287,23 +268,6 @@ class AgentCore:
         self.task_store = task_store
         self.note_store = note_store
         self._busy = threading.Event()
-
-    def _maybe_rescan_skills(self) -> None:
-        """Rescan skill roots if directory mtimes have changed."""
-        ctx = getattr(self.config, "context", None)
-        if ctx is None or not getattr(ctx, "skill_rescan", False):
-            return
-        skill_registry = getattr(self, "skill_registry", None)
-        if skill_registry is None:
-            return
-        if skill_registry.needs_rescan():
-            logger.info("Skill root changed; rescanning skills")
-            self.skill_registry = SkillGovernanceRegistry.load(
-                self.agent_os_dir,
-                governance_config=self.config.tools.skill_governance,
-            )
-            rebuild_personal_skills_index(self.agent_os_dir)
-            self.builder.reload_boot_files()
 
     def _telemetry(self) -> TokenTelemetry:
         telemetry = getattr(self, "_token_telemetry", None)
@@ -409,7 +373,7 @@ class AgentCore:
         """
         timestamp = timestamp or tz_now()
         common_ground, common_ground_debug = _build_common_ground_text(
-            shared_state_store=getattr(self, "shared_state_store", None),
+            shared_state_store=self.shared_state_store,
             config=self.config,
             turn_metadata=turn_metadata,
             console=self.console,
@@ -511,8 +475,16 @@ class AgentCore:
         sender: str | None,
         timestamp: datetime | None,
         turn_metadata: dict[str, object] | None,
+        retry: bool = False,
     ) -> _PreparedTurn:
-        """Append the user input and prepare one responder attempt."""
+        """Append the user input and prepare one responder attempt.
+
+        The single retry after overflow compaction (``retry=True``) goes
+        through the same path against the compacted history, so notes whose
+        earlier lines were compacted away are shown again. Runtime context and
+        timing come from the same turn metadata, so they match the first
+        attempt. The retry skips the extra debug output.
+        """
         debug = self.console.debug
         pre_turn_anchor = len(self.conversation.get_messages())
         self._add_turn_user_entry(
@@ -521,54 +493,16 @@ class AgentCore:
             sender=sender,
             timestamp=timestamp,
             turn_metadata=turn_metadata,
-            debug=debug,
+            debug=debug and not retry,
         )
         messages = self.builder.build(self.conversation)
-        self._debug_latest_user_context(messages, debug=debug)
+        if not retry:
+            self._debug_latest_user_context(messages, debug=debug)
 
         turn_memory_snapshot = _TurnMemorySnapshot(agent_os_dir=self.agent_os_dir)
         turn_anchor = len(self.conversation.get_messages())
         return _PreparedTurn(
             debug=debug,
-            pre_turn_anchor=pre_turn_anchor,
-            turn_metadata=turn_metadata,
-            messages=messages,
-            turn_memory_snapshot=turn_memory_snapshot,
-            turn_anchor=turn_anchor,
-            inbound_kind=_classify_inbound_kind(channel=channel, metadata=turn_metadata),
-        )
-
-    def _prepare_retry_turn_attempt(
-        self,
-        user_input: str,
-        *,
-        channel: str,
-        sender: str | None,
-        timestamp: datetime | None,
-        turn_metadata: dict[str, object] | None,
-    ) -> _PreparedTurn:
-        """Prepare the single retry after overflow compaction.
-
-        Recomputes the overlay through the same path as the first attempt,
-        against the compacted history, so notes whose earlier lines were
-        compacted away are shown again. Runtime context and timing come from
-        the same turn metadata, so they match the first attempt. Skips the
-        extra debug output and keeps the original inbound timestamp.
-        """
-        pre_turn_anchor = len(self.conversation.get_messages())
-        self._add_turn_user_entry(
-            user_input,
-            channel=channel,
-            sender=sender,
-            timestamp=timestamp,
-            turn_metadata=turn_metadata,
-            debug=False,
-        )
-        messages = self.builder.build(self.conversation)
-        turn_memory_snapshot = _TurnMemorySnapshot(agent_os_dir=self.agent_os_dir)
-        turn_anchor = len(self.conversation.get_messages())
-        return _PreparedTurn(
-            debug=self.console.debug,
             pre_turn_anchor=pre_turn_anchor,
             turn_metadata=turn_metadata,
             messages=messages,
@@ -592,9 +526,7 @@ class AgentCore:
         cg_anchor_rev = common_ground_debug.anchor_shared_rev
         cg_turn_start_current_rev = common_ground_debug.current_shared_rev
 
-        if not self.config.context.common_ground.enabled:
-            self.console.print_debug("common-ground-turn", "disabled")
-        elif not isinstance(cg_scope_id, str) or not cg_scope_id:
+        if not isinstance(cg_scope_id, str) or not cg_scope_id:
             self.console.print_debug("common-ground-turn", "skip no_scope")
         elif not isinstance(cg_anchor_rev, int):
             self.console.print_debug(
@@ -818,7 +750,6 @@ class AgentCore:
             self.registry,
             self.console,
             missing_targets=missing_targets,
-            turns_accumulated=turns_accumulated,
             max_retries=self.config.tools.memory_sync.max_retries,
             reminder_text=reminder_text,
             on_before_tool_call=on_before_tool_call,
@@ -1012,12 +943,13 @@ class AgentCore:
             f"{details}{via}; retrying once...",
         )
 
-        retry_prepared = self._prepare_retry_turn_attempt(
+        retry_prepared = self._prepare_turn_attempt(
             user_input,
             channel=channel,
             sender=sender,
             timestamp=timestamp,
             turn_metadata=prepared.turn_metadata,
+            retry=True,
         )
         try:
             final_content = self._execute_turn_attempt(
@@ -1111,10 +1043,10 @@ class AgentCore:
         """Process one user turn.
 
         Full lifecycle:
-        1. Add user message to conversation
+        1. Add user message (with its frozen per-turn overlay) to conversation
         2. Responder (LLM + tool loop)
-        3. Memory sync side-channel
-        4. Memory archive + backup hooks
+        3. Artifact-registry and pre-compaction state-file syncs
+        4. Soft-limit compaction
 
         Handles ContextLengthExceededError (emergency compact + single retry),
         KeyboardInterrupt (patch incomplete tool calls), and general exceptions
@@ -1277,7 +1209,7 @@ class AgentCore:
         a restart would otherwise forget the user turns it covers. Backup
         and session cleanup stay with the daily maintenance window.
         """
-        if getattr(self, "registry", None) is not None:
+        if self.registry is not None:
             self._settle_state_file_debt(label="Exit")
         if self.session_mgr is not None:
             self.session_mgr.finalize("completed")
@@ -1285,7 +1217,7 @@ class AgentCore:
         self.console.print_goodbye()
 
     def _reload_system_prompt(self) -> bool:
-        """Refresh the system prompt so date-sensitive text stays current."""
+        """Re-read the brain system prompt so kernel edits take effect."""
         try:
             raw_prompt = self.workspace.get_system_prompt("brain")
         except FileNotFoundError:
@@ -1295,9 +1227,6 @@ class AgentCore:
             "{agent_os_dir}",
             str(self.agent_os_dir),
         )
-        policy = getattr(self, "brain_prompt_policy", None)
-        if policy is not None:
-            raw_prompt = policy.resolve(raw_prompt)
         self.builder.update_system_prompt(raw_prompt)
         return True
 
@@ -1353,11 +1282,11 @@ class AgentCore:
             self.turn_context.clear()
         self.console.print_info("Conversation cleared.")
 
-    def _rotate_session(self) -> None:
+    def _rotate_session(self, status: str = "refreshed") -> None:
         """Finalize the current session and persist current conversation to a new one."""
         if self.session_mgr is None:
             return
-        self.session_mgr.finalize("refreshed")
+        self.session_mgr.finalize(status)
         self.session_mgr.create(self.user_id, self.display_name)
         self.conversation.set_on_message(self.session_mgr.append_message)
         # Retained history is already in the previous session's transcript.
@@ -1391,7 +1320,7 @@ class AgentCore:
                 trigger="context_refresh",
             )
 
-            # 2. Re-resolve system prompt with current date
+            # 2. Re-read the system prompt from the kernel
             self._reload_system_prompt()
 
             # 3. Reload boot files from disk
@@ -1465,10 +1394,9 @@ class AgentCore:
                 preserve_turns=cfg.context_refresh.preserve_turns,
             )
 
-            # Backup (force=True: maintenance always backs up regardless of interval)
             if cfg.backup.enabled and self.memory_backup_mgr:
                 try:
-                    self.memory_backup_mgr.check_and_backup(force=True)
+                    self.memory_backup_mgr.backup()
                 except Exception as e:
                     logger.warning("Maintenance backup failed: %s", e)
 
@@ -1530,6 +1458,19 @@ class AgentCore:
         is_task_due = bool(msg.metadata.get("task_due"))
         if not is_heartbeat and not is_task_due:
             return content
+        if is_task_due:
+            # Read at delivery time so an edit made after the wake-up was
+            # queued is the text the brain sees.
+            due_task = task_store.get(msg.metadata.get("task_id"))
+            # Indented like the list action so it cannot be read as part of
+            # the task block that follows.
+            if (
+                due_task is not None
+                and due_task.status == "pending"
+                and due_task.description
+            ):
+                body = "\n".join(f"  {line}" for line in due_task.description.splitlines())
+                content = f"{content}\n\nDescription:\n{body}"
         pending = task_store.list_pending()
         if not pending:
             return content
@@ -1617,10 +1558,7 @@ class AgentCore:
             if not msg.metadata.get("system") or not msg.metadata.get("recurring"):
                 continue
             # Found the pending heartbeat; remove and re-create with fresh delay
-            recur_spec = msg.metadata.get("recur_spec")
-            if not recur_spec:
-                adapter = self.adapters.get("system")
-                recur_spec = getattr(adapter, "interval", None) or "2h-5h"
+            recur_spec = msg.metadata["recur_spec"]
             self._queue.remove_pending(filepath)
             delay = random_delay(recur_spec)
             next_time_raw = tz_now() + delay
@@ -1680,8 +1618,8 @@ class AgentCore:
         if self._queue is None:
             raise RuntimeError("No queue configured; call AgentCore with queue=...")
         if isinstance(msg, InboundMessage):
-            shared_state_store = getattr(self, "shared_state_store", None)
-            scope_resolver = getattr(self, "scope_resolver", None)
+            shared_state_store = self.shared_state_store
+            scope_resolver = self.scope_resolver
             if shared_state_store is not None and scope_resolver is not None:
                 scope_id = scope_resolver.inbound(msg)
                 if scope_id:
@@ -1793,8 +1731,6 @@ class AgentCore:
 
     def _process_inbound(self, msg: InboundMessage, receipt: Path | None) -> None:
         """Process one inbound message through the turn pipeline."""
-        self._maybe_rescan_skills()
-
         # Pre-sleep sync: memory sync only, no brain turn
         if msg.metadata.get("pre_sleep_sync"):
             self._handle_pre_sleep_sync(receipt)

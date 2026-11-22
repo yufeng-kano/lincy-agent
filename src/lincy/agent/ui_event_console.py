@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import json
-from contextlib import contextmanager
 from datetime import datetime
+from typing import Protocol
 
 from ..timezone_utils import now as tz_now
-from typing import Iterator, Protocol
 
-from ..ui.claude_code_stream_json import parse_claude_code_stream_json_line
+from ..ui.claude_code_stream_json import claude_code_stream_json_tool_name
 from ..ui.formatter import (
     format_gui_tool_call,
-    format_gui_tool_result,
     format_tool_call,
     format_tool_result,
 )
@@ -69,11 +67,8 @@ class AgentUiPort(Protocol):
     def print_warning(self, message: str, *, indent: int = 0) -> None: ...
     def print_info(self, message: str) -> None: ...
     def print_debug(self, label: str, message: str) -> None: ...
-    def print_debug_block(self, label: str, content: str) -> None: ...
     def print_ctx_status(self, text: str) -> None: ...
     def print_goodbye(self) -> None: ...
-    def set_timezone(self, timezone: str) -> None: ...
-    def spinner(self, text: str = "Thinking...") -> Iterator[None]: ...
 
 
 class UiEventConsole:
@@ -83,14 +78,6 @@ class UiEventConsole:
         self._ui = ui_sink
         self.debug = debug
         self.show_tool_use = show_tool_use
-        self._current_user: str | None = None
-        self._timezone: str | None = None
-
-    def set_current_user(self, user_id: str) -> None:
-        self._current_user = user_id
-
-    def set_timezone(self, timezone: str) -> None:
-        self._timezone = timezone
 
     def set_debug(self, enabled: bool) -> None:
         self.debug = enabled
@@ -180,9 +167,9 @@ class UiEventConsole:
     def print_shell_stream_line(self, line: str) -> None:
         if not self.show_tool_use:
             return
-        event = parse_claude_code_stream_json_line(line)
-        if event.kind == "tool_use":
-            self._ui.emit(ToolStreamEvent(line=f"[stream] {event.tool_name}"))
+        tool_name = claude_code_stream_json_tool_name(line)
+        if tool_name is not None:
+            self._ui.emit(ToolStreamEvent(line=f"[stream] {tool_name}"))
 
     def print_gui_step(
         self,
@@ -207,12 +194,11 @@ class UiEventConsole:
                 summary=f"[{step}/{max_steps}{timing}] {call_text}",
             )
         )
-        result_text = format_gui_tool_result(tool_call, result)
-        if result_text:
+        if result:
             self._ui.emit(
                 ToolResultEvent(
                     name="gui_task",
-                    summary=result_text,
+                    summary=result,
                     failed=self._is_failed_tool_result(result),
                     warning=False,
                 )
@@ -291,11 +277,6 @@ class UiEventConsole:
         if self.debug:
             self._ui.emit(DebugEvent(label=label, message=message))
 
-    def print_debug_block(self, label: str, content: str) -> None:
-        if not self.debug:
-            return
-        self._ui.emit(DebugEvent(label=label, message=content))
-
     def print_goodbye(self) -> None:
         self._ui.emit(ResumeHistoryEvent(summary="Bye!"))
 
@@ -367,8 +348,3 @@ class UiEventConsole:
                         self._ui.emit(ToolResultEvent(name=entry.name or "tool", summary=result_text))
             self.print_outbound(user_entry.channel or "cli", user_entry.sender, last_response_text)
             self._ui.emit(ProcessingFinishedEvent(channel=user_entry.channel or "cli", interrupted=False))
-
-    @contextmanager
-    def spinner(self, text: str = "Thinking...") -> Iterator[None]:
-        """No-op context manager for compatibility with AgentCore."""
-        yield

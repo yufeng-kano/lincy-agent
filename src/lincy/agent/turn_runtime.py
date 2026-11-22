@@ -51,7 +51,7 @@ class _TurnMemorySnapshot:
             return
 
         for path in extract_memory_edit_paths(tool_call):
-            resolved = self._resolve_memory_file(path)
+            resolved = resolve_memory_path(path, self._agent_os_dir)
             if resolved is None or resolved in self._snapshots:
                 continue
 
@@ -95,9 +95,6 @@ class _TurnMemorySnapshot:
                 restored += 1
 
         return restored
-
-    def _resolve_memory_file(self, raw_path: str) -> Path | None:
-        return resolve_memory_path(raw_path, self._agent_os_dir)
 
 
 def _build_memory_sync_reminder(
@@ -275,9 +272,8 @@ def _run_memory_sync_side_channel(
     registry: ToolRegistry,
     console: AgentUiPort,
     missing_targets: list[str],
-    turns_accumulated: int = 1,
+    reminder_text: str,
     max_retries: int = 1,
-    reminder_text: str | None = None,
     on_before_tool_call: Callable[[ToolCall], None] | None = None,
     is_cancel_requested: Callable[[], bool] | None = None,
     on_cancel_pending: Callable[[], None] | None = None,
@@ -293,16 +289,7 @@ def _run_memory_sync_side_channel(
         return False
 
     local_messages = builder.build(conversation)
-    local_messages.append(
-        Message(
-            role="user",
-            content=reminder_text
-            or _build_memory_sync_reminder(
-                missing_targets,
-                turns_accumulated,
-            ),
-        ),
-    )
+    local_messages.append(Message(role="user", content=reminder_text))
 
     def execute_memory_edit(tool_call: ToolCall):
         if tool_call.name != "memory_edit" or not registry.has_tool(tool_call.name):
@@ -310,8 +297,7 @@ def _run_memory_sync_side_channel(
         if on_before_tool_call is not None:
             on_before_tool_call(tool_call)
         _raise_if_cancel_requested(is_cancel_requested, on_pending=on_cancel_pending)
-        with console.spinner("Executing..."):
-            result = registry.execute(tool_call)
+        result = registry.execute(tool_call)
         _raise_if_cancel_requested(is_cancel_requested, on_pending=on_cancel_pending)
         return result
 
@@ -355,33 +341,3 @@ def _run_memory_sync_side_channel(
             logger.info("memory-sync retry %d/%d after error", attempt + 1, max_retries)
     return False
 
-
-_EMPTY_RESPONSE_NUDGE = (
-    "[SYSTEM] Your previous response was empty. "
-    "As a companion, you must always reply to the user. "
-    "Respond naturally to their message now. "
-    "Do not call any tools. Just talk."
-)
-
-
-@llm_session("empty_response")
-def _run_empty_response_fallback(
-    client: LLMClient,
-    conversation: Conversation,
-    builder: ContextBuilder,
-    console: AgentUiPort,
-    is_cancel_requested: Callable[[], bool] | None = None,
-    on_cancel_pending: Callable[[], None] | None = None,
-) -> str:
-    """Side-channel LLM call to get a text response when responder returned empty."""
-    local_messages = builder.build(conversation)
-    local_messages.append(
-        Message(role="user", content=_EMPTY_RESPONSE_NUDGE),
-    )
-    _raise_if_cancel_requested(is_cancel_requested, on_pending=on_cancel_pending)
-    with console.spinner():
-        response = client.chat(local_messages)
-    _raise_if_cancel_requested(is_cancel_requested, on_pending=on_cancel_pending)
-    if response and response.strip():
-        return response
-    return ""

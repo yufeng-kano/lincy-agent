@@ -9,7 +9,7 @@ import sqlite3
 import pytest
 
 from lincy.tools.builtin.macos_apps import MacOSAppBridge, create_mail_tool
-from lincy.tools.builtin.macos_apps.mail_store import MailStore, mail_permission_problems, parse_message_ref
+from lincy.tools.builtin.macos_apps.mail_store import MailStore, mail_permission_problems
 
 ACCOUNT = "ACCT-UUID"
 LOCAL = "LOCAL-UUID"
@@ -209,6 +209,7 @@ def bridge(tmp_path: Path, mail_root: Path) -> MacOSAppBridge:
         timeout_seconds=5,
         max_search_results=10,
         photos_export_dir="tmp/photos-exports",
+        mail_export_dir="tmp/mail-attachments",
     )
     bridge._mail_root = mail_root
     return bridge
@@ -499,6 +500,7 @@ def test_tool_reports_unreadable_index(tmp_path: Path):
         timeout_seconds=5,
         max_search_results=10,
         photos_export_dir="tmp/photos-exports",
+        mail_export_dir="tmp/mail-attachments",
     )
     bridge._mail_root = tmp_path / "missing"
     tool = create_mail_tool(bridge)
@@ -519,9 +521,18 @@ def test_tool_output_is_json(bridge: MacOSAppBridge):
     assert payload["result_truncated"] is True
 
 
-def test_parse_message_ref_accepts_bare_numeric_id(bridge: MacOSAppBridge):
-    assert bridge.mail_get(message_ref="1001", scope=None)["message"]["message_ref"] == "mailmsg:1001"
-    assert parse_message_ref("mailmsg:1001") == 1001
-    assert parse_message_ref(" 1001 ") == 1001
-    assert parse_message_ref("mailmsg:abc") is None
-    assert parse_message_ref("msg:1001") is None
+def test_tool_accepts_only_mailmsg_refs(bridge: MacOSAppBridge):
+    def fail(*args, **kwargs):
+        raise AssertionError("JXA must not run")
+
+    bridge._run_jxa_json = fail  # type: ignore[method-assign]
+    tool = create_mail_tool(bridge)
+    assert json.loads(tool(action="get", message_ref=" mailmsg:1001 "))["message"]["message_ref"] == "mailmsg:1001"
+    # A well-formed ref that is not in the index is "not found" ...
+    assert tool(action="get", message_ref="mailmsg:999") == "Error: message not found: mailmsg:999"
+    # ... while a malformed one is an argument error naming the expected form.
+    for ref in ("1001", "mailmsg:abc", "msg:1001"):
+        expected = f"Error: message_ref must look like mailmsg:<id> (got {ref})"
+        assert tool(action="get", message_ref=ref) == expected
+        assert tool(action="export_attachment", message_ref=ref) == expected
+        assert tool(action="trash", message_refs=["mailmsg:1001", ref]) == expected

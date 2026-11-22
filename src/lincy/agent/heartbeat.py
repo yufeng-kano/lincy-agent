@@ -6,7 +6,6 @@ import logging
 import random
 import re
 from datetime import datetime, timedelta
-from typing import Callable
 
 from ..core.schema import is_in_quiet_hours, next_quiet_end
 from ..timezone_utils import get_tz, localise as tz_localise, now as tz_now
@@ -15,11 +14,6 @@ from .schema import InboundMessage
 logger = logging.getLogger(__name__)
 
 _INTERVAL_RE = re.compile(r"^(\d+)([hm])-(\d+)([hm])$")
-STARTUP_CONTENT = (
-    "[STARTUP]\n"
-    "You just woke up. Check your memory for anything important.\n"
-    "Greet the user if appropriate, or stay silent."
-)
 _HEARTBEAT_TEMPLATE = (
     "[HEARTBEAT]\n"
     "Time: {time}\n\n"
@@ -62,14 +56,10 @@ def make_heartbeat_message(
     *,
     not_before: datetime | None = None,
     interval_spec: str = "2h-5h",
-    is_startup: bool = False,
 ) -> InboundMessage:
     """Create one recurring heartbeat inbound message."""
-    if is_startup:
-        content = STARTUP_CONTENT
-    else:
-        heartbeat_time = tz_localise(not_before) if not_before else tz_now()
-        content = _HEARTBEAT_TEMPLATE.format(time=heartbeat_time.strftime("%Y-%m-%d %H:%M"))
+    heartbeat_time = tz_localise(not_before) if not_before else tz_now()
+    content = _HEARTBEAT_TEMPLATE.format(time=heartbeat_time.strftime("%Y-%m-%d %H:%M"))
     return InboundMessage(
         channel="system",
         content=content,
@@ -96,7 +86,6 @@ def schedule_pre_sleep_sync(
     *,
     queue,
     was_deferred: bool,
-    now: Callable[[], datetime] = tz_now,
 ) -> None:
     """Replace the pending pre-sleep sync only when quiet-hours deferral occurred."""
     for filepath, message in queue.scan_pending(channel="system"):
@@ -105,6 +94,6 @@ def schedule_pre_sleep_sync(
             break
     if not was_deferred:
         return
-    sync_time = now() + timedelta(minutes=30)
+    sync_time = tz_now() + timedelta(minutes=30)
     queue.put(make_pre_sleep_sync_message(not_before=sync_time))
     logger.info("Scheduled pre-sleep sync at %s", sync_time.isoformat())

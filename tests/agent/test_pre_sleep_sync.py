@@ -299,7 +299,7 @@ class TestStartupCleanup:
 
         agent = MagicMock()
         agent._queue = q
-        adapter = SchedulerAdapter(interval="51m-54m", enqueue_startup=True)
+        adapter = SchedulerAdapter(interval="51m-54m")
         adapter.start(agent)
 
         # Pre-sleep sync should be cleared (system: True)
@@ -396,35 +396,3 @@ class TestDeferHeartbeatPreSleep:
 
         assert len(_scan_pre_sleep(q)) == 0
 
-
-# ------------------------------------------------------------------
-# Pre-sleep sync not deferred by user activity
-# ------------------------------------------------------------------
-
-
-class TestPreSleepNotDeferred:
-    def test_pre_sleep_not_picked_up_by_defer(self, tmp_path):
-        """_defer_pending_heartbeat does not touch pre-sleep sync (no recurring)."""
-        core, q = _make_core(tmp_path)
-
-        # Seed both heartbeat and pre-sleep sync
-        hb = _make_system_heartbeat(
-            not_before=tz_now() + timedelta(minutes=30),
-        )
-        q.put(hb)
-
-        sync = make_pre_sleep_sync_message(
-            not_before=tz_now() + timedelta(minutes=20),
-        )
-        q.put(sync)
-
-        with patch.object(core, "_apply_quiet_hours", side_effect=lambda dt: dt):
-            core._defer_pending_heartbeat()
-
-        # Heartbeat was rescheduled, but pre-sleep sync should remain
-        # (Note: _maybe_schedule_pre_sleep_sync with was_deferred=False
-        # will clean it up, but the defer logic itself doesn't touch it)
-        # The heartbeat was not deferred, so the old pre-sleep gets cleaned
-        # That's correct: no quiet hours deferral -> remove stale pre-sleep sync
-        syncs = _scan_pre_sleep(q)
-        assert len(syncs) == 0  # Cleaned up because was_deferred=False

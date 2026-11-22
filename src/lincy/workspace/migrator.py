@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from .migrations import ALL_MIGRATIONS
+from .migrations import ALL_MIGRATIONS, BASELINE_VERSION
 from .migrations.base import Migration
 
 
@@ -14,8 +14,11 @@ def _parse_version(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in v.split("."))
 
 
-# Derived from the last registered migration
-KERNEL_VERSION = ALL_MIGRATIONS[-1].version
+KERNEL_VERSION = ALL_MIGRATIONS[-1].version if ALL_MIGRATIONS else BASELINE_VERSION
+
+
+class UnsupportedKernelVersion(RuntimeError):
+    """The workspace kernel predates the squashed migration baseline."""
 
 
 @dataclass
@@ -65,7 +68,19 @@ class Migrator:
 
     def get_pending_migrations(self) -> list[Migration]:
         """Return migrations newer than current version."""
-        current = _parse_version(self.get_current_version())
+        version = self.get_current_version()
+        current = _parse_version(version)
+        if current < _parse_version(BASELINE_VERSION):
+            # `lincy init` never rebuilds an existing kernel, so name the two
+            # routes that actually work instead of "re-initialize".
+            raise UnsupportedKernelVersion(
+                f"Kernel version {version} at {self.kernel_dir} is older than the "
+                f"migration baseline {BASELINE_VERSION} and this release cannot upgrade it. "
+                f"Either upgrade it first with a release that still ships the migrations "
+                f"up to {BASELINE_VERSION}, or move {self.kernel_dir} aside and run "
+                "`uv run lincy init` for a fresh kernel (memory/ and personal-skills/ are "
+                "kept, but memory changes made by the skipped migrations are not applied)."
+            )
         return [m for m in ALL_MIGRATIONS if _parse_version(m.version) > current]
 
     def needs_migration(self) -> bool:

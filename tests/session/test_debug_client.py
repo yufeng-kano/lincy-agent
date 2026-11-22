@@ -1,28 +1,17 @@
 import httpx
 import pytest
 
-from lincy.llm.failover import (
-    FailoverCandidate,
-    reset_failover_cooldowns,
-    with_llm_failover,
-)
+from lincy.llm import failover
+from lincy.llm.failover import FailoverCandidate, with_llm_failover
 from lincy.llm.chat_response import report_chat_response
 from lincy.llm.schema import LLMResponse, Message
 from lincy.session.debug_client import wrap_llm_client_with_session_debug
 
 
-class _Sink:
-    def begin_llm_request(self, **kwargs):
-        return None
-
-    def complete_llm_response(self, pending, *, response, latency_ms):
-        return None
-
-    def complete_llm_text_response(self, pending, *, response_text, latency_ms):
-        return None
-
-    def fail_llm_request(self, pending, *, error, latency_ms):
-        return None
+@pytest.fixture(autouse=True)
+def _fresh_failover_cooldowns(monkeypatch):
+    # Cooldowns are process-global; isolate each test from the others.
+    monkeypatch.setattr(failover, "_COOLDOWNS", failover._CooldownRegistry())
 
 
 class _Client:
@@ -31,23 +20,6 @@ class _Client:
 
     def chat_with_tools(self, messages, tools, temperature=None):
         raise NotImplementedError
-
-    def compact_messages(self, messages, tools=None):
-        return [Message(role="assistant", content="compact-ok")]
-
-
-def test_debug_wrapper_preserves_compact_messages():
-    wrapped = wrap_llm_client_with_session_debug(
-        _Client(),
-        sink=_Sink(),
-        client_label="brain",
-        provider="codex",
-        model="gpt-5.4",
-    )
-
-    assert hasattr(wrapped, "compact_messages")
-    result = wrapped.compact_messages([Message(role="user", content="hi")])
-    assert result == [Message(role="assistant", content="compact-ok")]
 
 
 class _RecordingSink:
@@ -83,11 +55,11 @@ def _failover_client(primary, fallback):
                 model="brain-agent",
             ),
             FailoverCandidate(
-                key="heyroute-fallback",
-                label="heyroute:deepseek-v3",
+                key="anthropic-fallback",
+                label="anthropic:claude-opus-5",
                 client=fallback,
-                provider="heyroute",
-                model="deepseek-v3",
+                provider="anthropic",
+                model="claude-opus-5",
             ),
         ],
         cooldown_seconds=1800,
@@ -120,7 +92,6 @@ class _ChainClient:
 
 
 def test_debug_wrapper_records_the_fallback_that_served():
-    reset_failover_cooldowns()
     sink = _RecordingSink()
     wrapped = wrap_llm_client_with_session_debug(
         _failover_client(
@@ -138,15 +109,13 @@ def test_debug_wrapper_records_the_fallback_that_served():
     served = sink.completed[0]
     assert served is not None
     assert (served.provider, served.model, served.index) == (
-        "heyroute",
-        "deepseek-v3",
+        "anthropic",
+        "claude-opus-5",
         1,
     )
-    reset_failover_cooldowns()
 
 
 def test_debug_wrapper_records_served_candidate_on_failure():
-    reset_failover_cooldowns()
     sink = _RecordingSink()
     wrapped = wrap_llm_client_with_session_debug(
         _failover_client(
@@ -164,8 +133,7 @@ def test_debug_wrapper_records_served_candidate_on_failure():
 
     served = sink.failed[0]
     assert served is not None
-    assert served.provider == "heyroute"
-    reset_failover_cooldowns()
+    assert served.provider == "anthropic"
 
 
 def test_debug_wrapper_leaves_served_unknown_without_failover():
@@ -174,8 +142,8 @@ def test_debug_wrapper_leaves_served_unknown_without_failover():
         _Client(),
         sink=sink,
         client_label="brain",
-        provider="codex",
-        model="gpt-5.4",
+        provider="openai",
+        model="gpt-4o",
     )
 
     assert wrapped.chat([Message(role="user", content="hi")]) == "ok"

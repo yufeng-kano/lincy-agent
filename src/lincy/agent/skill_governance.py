@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 import uuid
 
 from pydantic import ValidationError
-import yaml
 
 from ..core.schema import GovernanceRule, SkillGovernanceConfig
 from ..llm.schema import Message, ToolCall, make_tool_result_message
@@ -17,7 +16,6 @@ from ..skills import (
     BUILTIN_SKILLS_DIR,
     PERSONAL_SKILLS_DIR,
     SKILL_ENTRY_FILE,
-    SKILL_METADATA_FILE,
     SkillMetadata,
     parse_skill_frontmatter,
 )
@@ -72,44 +70,14 @@ class SkillGovernanceRegistry:
         agent_os_dir: Path,
         skills: dict[str, _RegisteredSkill],
         rules: list[GovernanceRule] | None = None,
-        governance_config: SkillGovernanceConfig | None = None,
     ):
         self._agent_os_dir = agent_os_dir
         self._skills = skills
         self._rules = rules or []
-        self._governance_config = governance_config or SkillGovernanceConfig()
         self._guide_index = {
             skill.guide_path.resolve(): skill.metadata.name
             for skill in skills.values()
         }
-        self._skill_mtimes = self._snapshot_skill_mtimes()
-
-    # -- hot reload -------------------------------------------------------
-
-    def _snapshot_skill_mtimes(self) -> dict[str, float]:
-        """Collect mtime of every SKILL.md across all roots."""
-        mtimes: dict[str, float] = {}
-        for skill_md in _iter_skill_entry_files(self._get_root_paths()):
-            try:
-                mtimes[str(skill_md)] = skill_md.stat().st_mtime
-            except OSError:
-                pass
-        return mtimes
-
-    def _get_root_paths(self) -> list[tuple[Path, bool]]:
-        """Return (root_path, is_external) for all configured roots."""
-        roots: list[tuple[Path, bool]] = [
-            (self._agent_os_dir / BUILTIN_SKILLS_DIR, False),
-            (self._agent_os_dir / PERSONAL_SKILLS_DIR, False),
-        ]
-        if self._governance_config.external_skills_dir:
-            ext = Path(self._governance_config.external_skills_dir).expanduser().resolve()
-            roots.append((ext, True))
-        return roots
-
-    def needs_rescan(self) -> bool:
-        """Check if any skill root has changed since last load."""
-        return self._snapshot_skill_mtimes() != self._skill_mtimes
 
     # -- loading ----------------------------------------------------------
 
@@ -122,23 +90,23 @@ class SkillGovernanceRegistry:
     ) -> "SkillGovernanceRegistry":
         """Load skills from three roots with priority-based dedup."""
         # Read-only: personal-skills/index.md is rebuilt by the host's validate
-        # stage and by AgentCore's skill rescan, so loading stays side-effect free.
+        # stage, so loading stays side-effect free.
         config = governance_config or SkillGovernanceConfig()
         skills: dict[str, _RegisteredSkill] = {}
 
         # Priority order: builtin > personal > external
-        roots: list[tuple[str, Path, bool]] = [
-            ("builtin", agent_os_dir / BUILTIN_SKILLS_DIR, False),
-            ("personal", agent_os_dir / PERSONAL_SKILLS_DIR, False),
+        roots: list[tuple[Path, bool]] = [
+            (agent_os_dir / BUILTIN_SKILLS_DIR, False),
+            (agent_os_dir / PERSONAL_SKILLS_DIR, False),
         ]
         if config.external_skills_dir:
-            ext = Path(config.external_skills_dir).expanduser().resolve()
-            roots.append(("external", ext, True))
+            roots.append((Path(config.external_skills_dir).expanduser().resolve(), True))
 
-        for label, root, is_external in roots:
-            if not root.exists():
-                continue
-            _scan_skill_root(agent_os_dir, root, skills, is_external=is_external)
+        for root, is_external in roots:
+            for skill_md in _iter_skill_entry_files(root, is_external=is_external):
+                registered = _load_from_skill_md(agent_os_dir, skill_md, is_external=is_external)
+                if registered is not None:
+                    _register_skill(skills, registered)
 
         rules = list(config.rules)
         # Startup validation: warn about governance rules that reference
@@ -150,12 +118,7 @@ class SkillGovernanceRegistry:
                     rule.skill,
                 )
 
-        return cls(
-            agent_os_dir=agent_os_dir,
-            skills=skills,
-            rules=rules,
-            governance_config=config,
-        )
+        return cls(agent_os_dir=agent_os_dir, skills=skills, rules=rules)
 
     # -- prerequisite lookup ----------------------------------------------
 
@@ -181,8 +144,6 @@ class SkillGovernanceRegistry:
         matches: list[SkillRequirement] = []
         for rule in self._rules:
             if rule.tool != tool_call.name:
-                continue
-            if rule.enforcement != "require_context":
                 continue
             if not _rule_matches_arguments(rule.when, tool_call.arguments):
                 continue
@@ -226,11 +187,7 @@ class SkillGovernanceRegistry:
             if entry.role == "assistant" and entry.tool_calls:
                 for tool_call in entry.tool_calls:
                     if tool_call.name == SKILL_PREREQUISITE_TOOL_NAME:
-                        # Backward compat: check both skill_name and skill_id
-                        skill_name = (
-                            tool_call.arguments.get("skill_name")
-                            or tool_call.arguments.get("skill_id")
-                        )
+                        skill_name = tool_call.arguments.get("skill_name")
                         if isinstance(skill_name, str):
                             pending_injected[tool_call.id] = skill_name
                         continue
@@ -324,48 +281,23 @@ def build_skill_deferral_text(
 # Internal: scanning and loading
 # ---------------------------------------------------------------------------
 
-def _iter_skill_entry_files(roots: list[tuple[Path, bool]]):
-    """Yield skill entry files, including one package level for external roots."""
-    for root, is_external in roots:
-        if not root.exists():
+def _iter_skill_entry_files(root: Path, *, is_external: bool):
+    """Yield SKILL.md files, including one package level for external roots."""
+    if not root.exists():
+        return
+    for child in sorted(root.iterdir()):
+        if not child.is_dir():
             continue
-        for child in sorted(root.iterdir()):
-            if not child.is_dir():
-                continue
-            skill_md = child / SKILL_ENTRY_FILE
-            meta_yaml = child / SKILL_METADATA_FILE
-            if skill_md.exists():
-                yield skill_md
-            elif meta_yaml.exists():
-                yield meta_yaml
-            if is_external:
-                for grandchild in sorted(child.iterdir()):
-                    if not grandchild.is_dir():
-                        continue
-                    nested_md = grandchild / SKILL_ENTRY_FILE
-                    nested_meta = grandchild / SKILL_METADATA_FILE
-                    if nested_md.exists():
-                        yield nested_md
-                    elif nested_meta.exists():
-                        yield nested_meta
-
-
-def _scan_skill_root(
-    agent_os_dir: Path,
-    root: Path,
-    skills: dict[str, _RegisteredSkill],
-    *,
-    is_external: bool = False,
-) -> None:
-    """Scan one root using the same entry discovery as hot reload."""
-    for skill_md in _iter_skill_entry_files([(root, is_external)]):
-        registered = _load_skill_from_dir(
-            agent_os_dir,
-            skill_md.parent,
-            is_external=is_external,
-        )
-        if registered is not None:
-            _register_skill(skills, registered)
+        skill_md = child / SKILL_ENTRY_FILE
+        if skill_md.exists():
+            yield skill_md
+        if is_external:
+            for grandchild in sorted(child.iterdir()):
+                if not grandchild.is_dir():
+                    continue
+                nested_md = grandchild / SKILL_ENTRY_FILE
+                if nested_md.exists():
+                    yield nested_md
 
 
 def _register_skill(
@@ -385,32 +317,11 @@ def _register_skill(
     skills[name] = registered
 
 
-def _load_skill_from_dir(
-    agent_os_dir: Path,
-    skill_dir: Path,
-    *,
-    is_external: bool = False,
-) -> _RegisteredSkill | None:
-    """Load a skill from a directory containing SKILL.md or meta.yaml."""
-    skill_md = skill_dir / SKILL_ENTRY_FILE
-    meta_yaml = skill_dir / SKILL_METADATA_FILE
-
-    if skill_md.exists():
-        return _load_from_skill_md(agent_os_dir, skill_md, skill_dir, is_external=is_external)
-
-    # Fallback: meta.yaml only when SKILL.md is absent
-    if meta_yaml.exists():
-        return _load_from_meta_yaml_fallback(agent_os_dir, meta_yaml, is_external=is_external)
-
-    return None
-
-
 def _load_from_skill_md(
     agent_os_dir: Path,
     skill_md: Path,
-    skill_dir: Path,
     *,
-    is_external: bool = False,
+    is_external: bool,
 ) -> _RegisteredSkill | None:
     """Load skill metadata from SKILL.md frontmatter."""
     try:
@@ -426,7 +337,7 @@ def _load_from_skill_md(
 
     # Default name from directory if not in frontmatter
     if "name" not in raw:
-        raw["name"] = skill_dir.name
+        raw["name"] = skill_md.parent.name
 
     try:
         metadata = SkillMetadata.model_validate(raw)
@@ -451,67 +362,6 @@ def _load_from_skill_md(
         metadata=metadata,
         guide_path=guide_path,
         guide_rel_path=guide_rel_path,
-    )
-
-
-def _load_from_meta_yaml_fallback(
-    agent_os_dir: Path,
-    meta_path: Path,
-    *,
-    is_external: bool = False,
-) -> _RegisteredSkill | None:
-    """Load skill metadata from legacy meta.yaml (deprecated)."""
-    logger.warning(
-        "Skill at %s uses deprecated meta.yaml; migrate to SKILL.md frontmatter",
-        meta_path.parent,
-    )
-    try:
-        raw = yaml.safe_load(meta_path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError) as error:
-        logger.warning("Skipping invalid skill metadata %s: %s", meta_path, error)
-        return None
-
-    if not isinstance(raw, dict):
-        logger.warning("Skipping skill at %s: meta.yaml is not a mapping", meta_path)
-        return None
-
-    # Map legacy fields: id -> name, build synthetic description
-    skill_id = raw.get("id")
-    guide_rel = raw.get("guide", "guide.md")
-    if not isinstance(guide_rel, str):
-        guide_rel = "guide.md"
-    if not isinstance(skill_id, str):
-        logger.warning("Skipping skill at %s: missing or invalid 'id'", meta_path)
-        return None
-
-    guide_path = (meta_path.parent / guide_rel).resolve(strict=False)
-    if not guide_path.exists():
-        logger.warning(
-            "Skipping skill '%s': guide file missing at %s",
-            skill_id, guide_path,
-        )
-        return None
-
-    if is_external:
-        rel_path = str(guide_path)
-    else:
-        try:
-            rel_path = str(guide_path.relative_to(agent_os_dir))
-        except ValueError:
-            logger.warning(
-                "Skipping skill '%s': guide path %s is outside agent_os_dir %s",
-                skill_id, guide_path, agent_os_dir,
-            )
-            return None
-
-    metadata = SkillMetadata(
-        name=skill_id,
-        description=f"(legacy) {skill_id}",
-    )
-    return _RegisteredSkill(
-        metadata=metadata,
-        guide_path=guide_path,
-        guide_rel_path=rel_path,
     )
 
 
