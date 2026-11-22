@@ -51,7 +51,7 @@ class _TurnMemorySnapshot:
             return
 
         for path in extract_memory_edit_paths(tool_call):
-            resolved = self._resolve_memory_file(path)
+            resolved = resolve_memory_path(path, self._agent_os_dir)
             if resolved is None or resolved in self._snapshots:
                 continue
 
@@ -95,9 +95,6 @@ class _TurnMemorySnapshot:
                 restored += 1
 
         return restored
-
-    def _resolve_memory_file(self, raw_path: str) -> Path | None:
-        return resolve_memory_path(raw_path, self._agent_os_dir)
 
 
 def _build_memory_sync_reminder(

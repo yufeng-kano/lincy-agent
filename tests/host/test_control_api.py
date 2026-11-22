@@ -59,9 +59,6 @@ class FakeHandle:
     def request_restart(self) -> None:
         self.calls.append(("restart",))
 
-    def token_status(self) -> str:
-        return ""
-
     def shell_sessions(self) -> list[dict]:
         return [{"id": "sh-1"}]
 

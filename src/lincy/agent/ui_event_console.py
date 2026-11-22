@@ -71,7 +71,6 @@ class AgentUiPort(Protocol):
     def print_debug_block(self, label: str, content: str) -> None: ...
     def print_ctx_status(self, text: str) -> None: ...
     def print_goodbye(self) -> None: ...
-    def set_timezone(self, timezone: str) -> None: ...
 
 
 class UiEventConsole:
@@ -81,10 +80,6 @@ class UiEventConsole:
         self._ui = ui_sink
         self.debug = debug
         self.show_tool_use = show_tool_use
-        self._timezone: str | None = None
-
-    def set_timezone(self, timezone: str) -> None:
-        self._timezone = timezone
 
     def set_debug(self, enabled: bool) -> None:
         self.debug = enabled

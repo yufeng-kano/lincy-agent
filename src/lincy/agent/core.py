@@ -216,7 +216,6 @@ class AgentCore:
         brain_prompt_policy: "BrainPromptPolicy | None" = None,
         ui_debug: bool = False,
         ui_show_tool_use: bool = False,
-        ui_timezone: str | None = None,
         task_store: object | None = None,
         note_store: object | None = None,
     ):
@@ -236,8 +235,6 @@ class AgentCore:
             debug=ui_debug,
             show_tool_use=ui_show_tool_use,
         )
-        if ui_timezone:
-            self.console.set_timezone(ui_timezone)
         self.workspace = workspace
         self.config = config
         self.agent_os_dir = agent_os_dir
@@ -1586,10 +1583,7 @@ class AgentCore:
             if not msg.metadata.get("system") or not msg.metadata.get("recurring"):
                 continue
             # Found the pending heartbeat; remove and re-create with fresh delay
-            recur_spec = msg.metadata.get("recur_spec")
-            if not recur_spec:
-                adapter = self.adapters.get("system")
-                recur_spec = getattr(adapter, "interval", None) or "2h-5h"
+            recur_spec = msg.metadata["recur_spec"]
             self._queue.remove_pending(filepath)
             delay = random_delay(recur_spec)
             next_time_raw = tz_now() + delay

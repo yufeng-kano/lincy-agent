@@ -206,9 +206,6 @@ class _Handle:
         self._stopping.set()
         self._core.request_restart()
 
-    def token_status(self) -> str:
-        return self._core.get_token_status_text()
-
     def shell_sessions(self) -> list[dict]:
         return self._shell.list_sessions()
 
@@ -478,9 +475,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
 
     if config.maintenance.curate.enabled and config.agents.get("worker") is None:
         logger.warning("Memory curation is enabled but agents.worker is missing")
-
-    timezone = config.app.timezone
-    console.set_timezone(timezone)
 
     state_dir = agent_os_dir / "state"
 
@@ -907,7 +901,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
         brain_prompt_policy=brain_prompt_policy,
         ui_debug=debug,
         ui_show_tool_use=config.ui.show_tool_use,
-        ui_timezone=timezone,
         task_store=task_store,
         note_store=note_store,
     )
