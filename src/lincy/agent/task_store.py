@@ -268,8 +268,14 @@ class TaskStore:
 
     # -- Display ------------------------------------------------------------
 
-    def format_task_list(self, tasks: list[Task]) -> str:
-        """Format tasks for display in heartbeat or tool output."""
+    def format_task_list(self, tasks: list[Task], *, with_description: bool = False) -> str:
+        """Format tasks for display in heartbeat or tool output.
+
+        Descriptions are left out of the heartbeat block: it is appended to
+        every heartbeat turn and stays in context, so only the on-demand
+        ``list`` action asks for them, and only for pending tasks (completed
+        ones pile up and their descriptions are no longer actionable).
+        """
         if not tasks:
             return "No tasks."
         lines: list[str] = []
@@ -288,6 +294,8 @@ class TaskStore:
             elif t.due and t.status == "pending":
                 parts.append(f"({_format_due_relative(t.due)})")
             lines.append("- " + " ".join(parts))
+            if with_description and t.description and t.status == "pending":
+                lines.extend(f"  {line}" for line in t.description.splitlines())
         return "\n".join(lines)
 
     # -- Persistence --------------------------------------------------------

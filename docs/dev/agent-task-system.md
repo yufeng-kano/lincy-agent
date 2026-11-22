@@ -52,7 +52,7 @@
 |--------|------|------|
 | `create` | `title`, `description?`, `due?`, `recurrence?`, `source_*?` | 有 `due`（或由 recurrence 算出）就排 wake-up |
 | `complete` | `task_id` | recurring 自動排下一次 |
-| `list` | — | 列出所有 task（含已完成） |
+| `list` | — | 列出所有 task（含已完成）；pending task 的 `description` 縮排列在該行下方 |
 | `update` | `task_id` + 要改的欄位 | `due` 變更時重排 wake-up |
 | `remove` | `task_id` | 刪除 task 與對應 wake-up |
 
@@ -72,6 +72,10 @@ Recurrence: daily@06:00
 
 Process this task. When done, call agent_task(action="complete", task_id="t_0001").
 ```
+
+task 有 `description` 時，`AgentCore._inject_task_context` 在送達當下讀 `TaskStore`，把 `Description:` 區塊接在這則訊息後面。排入 queue 之後才改的 description 也會是最新內容。
+
+Heartbeat 與 `[TASK DUE]` 附帶的 pending 清單不含 description：這份清單每次心跳都會留在 context 裡。要看 description 用 `agent_task(action="list")`。
 
 一致性靠 `metadata.task_id` 辨識：`complete`、`update`（due 變更）、`remove` 都先移除舊 wake-up，需要時再塞新的。
 

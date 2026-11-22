@@ -107,7 +107,7 @@
         "type": "string"
       },
       "description": {
-        "description": "Optional longer description.",
+        "description": "Optional longer description. Shown by list (pending tasks) and when the task comes due.",
         "type": "string"
       },
       "due": {

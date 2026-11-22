@@ -1458,6 +1458,12 @@ class AgentCore:
         is_task_due = bool(msg.metadata.get("task_due"))
         if not is_heartbeat and not is_task_due:
             return content
+        if is_task_due:
+            # Read at delivery time so an edit made after the wake-up was
+            # queued is the text the brain sees.
+            due_task = task_store.get(msg.metadata.get("task_id"))
+            if due_task is not None and due_task.description:
+                content = f"{content}\n\nDescription:\n{due_task.description}"
         pending = task_store.list_pending()
         if not pending:
             return content

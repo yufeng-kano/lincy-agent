@@ -57,7 +57,7 @@ AGENT_TASK_DEFINITION = ToolDefinition(
         ),
         "description": ToolParameter(
             type="string",
-            description="Optional longer description.",
+            description="Optional longer description. Shown by list (pending tasks) and when the task comes due.",
         ),
         "due": ToolParameter(
             type="string",
@@ -133,7 +133,7 @@ def create_agent_task(
         if action == "complete":
             return _handle_complete(task_id)
         if action == "list":
-            return task_store.format_task_list(task_store.list_all())
+            return task_store.format_task_list(task_store.list_all(), with_description=True)
         if action == "update":
             return _handle_update(
                 task_id,
