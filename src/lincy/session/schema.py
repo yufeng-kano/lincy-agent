@@ -18,7 +18,7 @@ class SessionEntry(BaseModel):
     """
 
     message: Message
-    channel: str | None = None     # "cli", "line", "discord", ...
+    channel: str | None = None     # "cli", "discord", "gmail", ...
     sender: str | None = None      # user identifier
     metadata: dict[str, Any] | None = None  # channel-specific data
 

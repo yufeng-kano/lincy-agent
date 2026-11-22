@@ -33,7 +33,7 @@ class Task:
     id: str
     title: str
     description: str | None
-    status: str  # "pending" | "completed" | "cancelled"
+    status: str  # "pending" | "completed"
     due: datetime | None
     recurrence: str | None
     source_app: str | None
