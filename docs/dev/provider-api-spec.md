@@ -388,7 +388,7 @@ Heyroute 與 Kano Proxy（`kano_proxy`）沿用 Anthropic 欄，差異只有 gat
 
 適用 breakpoint provider（`BREAKPOINT_CACHE_PROVIDERS`：`anthropic`、`heyroute`、`kano_proxy`、`openrouter`）。
 
-- `ContextBuilder` 放 BP1（system prompt）與 BP2（system-tier boot files），再把 conversation breakpoint 放到最新一則可帶標記的訊息（`src/lincy/context/builder.py`）
+- `ContextBuilder` 放 BP1（system prompt）與 BP2（system-tier boot files），conversation tier 的兩個 breakpoint 放在上一個 user turn（`src/lincy/context/builder.py`）與本輪最新 user turn（`src/lincy/agent/responder.py`），細節見 [token-only-context-policy.md](token-only-context-policy.md)
 - 所有 per-turn dynamic note（`current_local_time`、`[Timing Notice]`、`[Agent Notes]`、message-time common ground）只能附加在產生它的那一輪 user message，之後原樣保留，不得新增 system-tier message（見 `CLAUDE.md`「Prompt Cache 準則」）
 - 啟用 `cache_ttl: 1h` 時，同一輪 prompt rebuild / tool loop 的 cache hit 應維持 90% 以上
 
