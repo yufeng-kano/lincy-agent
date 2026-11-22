@@ -732,7 +732,6 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
             discord_adapter = DiscordAdapter(
                 token=discord_token,
                 contact_map=contact_map,
-                thread_registry=thread_registry,
                 config=discord_cfg,
                 history_store=discord_history_store,
             )

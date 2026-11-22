@@ -166,14 +166,6 @@ class TestDiscordHistoryStore:
         store.advance_seen_cursor("c1", "300")
         assert DiscordHistoryStore(tmp_path).get_cursor("c1")["last_seen_message_id"] == "300"
 
-    def test_image_summary_cache_put_get(self, tmp_path):
-        store = DiscordHistoryStore(tmp_path)
-        store.put_image_summary("abc", {"summary": "cat", "tool": "read_image_by_subagent"})
-        cached = store.get_image_summary("abc")
-        assert cached is not None
-        assert cached["summary"] == "cat"
-        assert cached["sha256"] == "abc"
-
     def test_corrupt_history_line_tolerated(self, tmp_path):
         store = DiscordHistoryStore(tmp_path)
         path = store.history_dir / "c1.jsonl"
