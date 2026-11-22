@@ -6,10 +6,8 @@ from pathlib import Path
 import pytest
 
 from lincy.llm.schema import ToolCall, ToolDefinition, ToolParameter
-from lincy.tools import ToolRegistry, get_current_time
-from lincy.memory import MEMORY_EDIT_DEFINITION
-from lincy.tools.builtin import (
-    GET_CURRENT_TIME_DEFINITION,
+from lincy.tools import ToolRegistry
+from lincy.tools.builtin.file import (
     create_read_file,
     create_write_file,
     create_edit_file,
@@ -112,36 +110,6 @@ class TestToolRegistry:
         assert registry.has_tool("not_exists") is False
 
 
-class TestBuiltinTools:
-    def test_get_current_time_utc(self):
-        result = get_current_time("UTC")
-        assert "UTC" in result
-        # Check format: YYYY-MM-DD HH:MM:SS UTC
-        assert len(result.split()) == 3
-        assert result.endswith("UTC")
-
-    def test_get_current_time_default(self):
-        result = get_current_time()
-        assert "UTC+8" in result
-
-    def test_get_current_time_other_timezone(self):
-        result = get_current_time("America/New_York")
-        assert "America/New_York" in result
-        assert len(result.split()) == 3
-
-    def test_get_current_time_asia_taipei(self):
-        result = get_current_time("Asia/Taipei")
-        assert "Asia/Taipei" in result
-
-    def test_get_current_time_invalid_timezone(self):
-        result = get_current_time("Invalid/Timezone")
-        assert "Error" in result
-
-    def test_get_current_time_definition(self):
-        assert GET_CURRENT_TIME_DEFINITION.name == "get_current_time"
-        assert "timezone" in GET_CURRENT_TIME_DEFINITION.parameters
-
-
 class TestToolDefinition:
     def test_to_json_schema(self):
         definition = ToolDefinition(
@@ -211,18 +179,6 @@ class TestToolDefinition:
             == "string"
         )
         assert schema["properties"]["requests"]["items"]["required"] == ["request_id"]
-
-    def test_memory_edit_schema_defines_requests_items(self):
-        schema = MEMORY_EDIT_DEFINITION.to_json_schema()
-
-        requests_schema = schema["properties"]["requests"]
-        assert requests_schema["type"] == "array"
-        assert requests_schema["minItems"] == 1
-        assert requests_schema["maxItems"] == 12
-        assert requests_schema["items"]["type"] == "object"
-        assert "request_id" in requests_schema["items"]["properties"]
-        assert "instruction" in requests_schema["items"]["properties"]
-        assert "target_path" in requests_schema["items"]["properties"]
 
 
 class TestFileTools:

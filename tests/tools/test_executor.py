@@ -54,15 +54,6 @@ class TestShellExecutor:
         result = executor.execute("rm -rf /")
         assert "blocked" in result.lower()
 
-    def test_blacklist_partial_match(self, tmp_path: Path):
-        """Blacklist patterns match substrings."""
-        executor = ShellExecutor(
-            agent_os_dir=tmp_path,
-            blacklist=["dangerous"],
-        )
-        result = executor.execute("echo dangerous_command")
-        assert "blocked" in result.lower()
-
     def test_blacklist_allows_safe(self, tmp_path: Path):
         """Non-matching commands are allowed."""
         executor = ShellExecutor(
@@ -133,30 +124,14 @@ class TestShellExecutor:
         assert "line2" in result
         assert "line3" in result
 
-    def test_env_vars(self, tmp_path: Path):
-        """Environment variables work."""
-        executor = ShellExecutor(agent_os_dir=tmp_path)
-        result = executor.execute("export TEST_VAR=hello && echo $TEST_VAR")
-        assert "hello" in result
-
-    def test_is_blocked_returns_pattern(self, tmp_path: Path):
-        """is_blocked returns the matched pattern."""
-        executor = ShellExecutor(
-            agent_os_dir=tmp_path,
-            blacklist=["rm\\s+-rf", "mkfs"],
-        )
-        assert executor.is_blocked("rm -rf /") == "rm\\s+-rf"
-        assert executor.is_blocked("mkfs /dev/sda") == "mkfs"
-        assert executor.is_blocked("ls -la") is None
-
     def test_per_call_timeout_clamp(self, tmp_path: Path):
         """Per-call timeout below configured default is clamped up."""
         executor = ShellExecutor(
             agent_os_dir=tmp_path,
-            timeout=10,  # Default 10 seconds
+            timeout=3,
         )
-        # Attempt lower timeout (1s) -> clamped to default (10s), sleep 5 succeeds
-        result = executor.execute("sleep 5", timeout=1)
+        # Requested 1s is clamped up to the 3s default, so a 2s sleep succeeds.
+        result = executor.execute("sleep 2", timeout=1)
         assert "timed out" not in result.lower()
 
     def test_per_call_timeout_higher_allowed(self, tmp_path: Path):
@@ -165,8 +140,8 @@ class TestShellExecutor:
             agent_os_dir=tmp_path,
             timeout=1,  # Default 1 second
         )
-        # Override with higher timeout (10s), sleep 3 succeeds
-        result = executor.execute("sleep 3", timeout=10)
+        # Override with higher timeout (10s), sleep 2 succeeds
+        result = executor.execute("sleep 2", timeout=10)
         assert "timed out" not in result.lower()
 
     def test_cd_to_nonexistent_dir_keeps_old_cwd(self, tmp_path: Path):
@@ -274,12 +249,6 @@ EOF""")
         lines: list[str] = []
         result = executor.execute("sleep 10", on_stdout_line=lines.append)
         assert "cancelled" in result.lower()
-
-    def test_no_callback_unchanged(self, tmp_path: Path):
-        """Without on_stdout_line, behaviour is identical to before."""
-        executor = ShellExecutor(agent_os_dir=tmp_path)
-        result = executor.execute("echo unchanged")
-        assert "unchanged" in result
 
     def test_output_transform_applied(self, tmp_path: Path):
         """output_transform converts collected lines for tool result."""

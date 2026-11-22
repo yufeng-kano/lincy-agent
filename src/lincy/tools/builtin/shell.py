@@ -28,10 +28,6 @@ _CLAUDE_SEGMENT_RE = re.compile(r"(?:^|&&|\|\||;|\n)\s*(?:env\s+)?claude(?:\s|$)
 _ENV_ASSIGNMENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*")
 
 
-def _is_env_assignment_token(token: str) -> bool:
-    return bool(_ENV_ASSIGNMENT_RE.fullmatch(token))
-
-
 def is_claude_code_stream_json_command(command: str) -> bool:
     """Return True when the shell command runs Claude Code stream-json mode.
 
@@ -55,7 +51,7 @@ def is_claude_code_stream_json_command(command: str) -> bool:
             if tok != "claude" and not tok.endswith("/claude"):
                 continue
             j = i - 1
-            while j >= 0 and (tokens[j] == "env" or _is_env_assignment_token(tokens[j])):
+            while j >= 0 and (tokens[j] == "env" or _ENV_ASSIGNMENT_RE.fullmatch(tokens[j])):
                 j -= 1
             if j >= 0 and tokens[j] not in operators:
                 continue

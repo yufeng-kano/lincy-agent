@@ -23,7 +23,6 @@ class ToolRegistry:
 
     def __init__(self):
         self._tools: dict[str, tuple[Callable[..., Any], ToolDefinition]] = {}
-        self._concurrency_safe_tools: frozenset[str] = frozenset()
 
     def register(
         self,
@@ -58,14 +57,6 @@ class ToolRegistry:
         """Check if a tool is registered."""
         return name in self._tools
 
-    def set_concurrency_safe_tools(self, names: frozenset[str]) -> None:
-        """Declare which tools can be executed concurrently in a thread pool."""
-        self._concurrency_safe_tools = names
-
-    def is_concurrency_safe(self, name: str) -> bool:
-        """Return True when *name* can run concurrently with other safe tools."""
-        return name in self._concurrency_safe_tools
-
 
 class FilteredToolRegistry:
     """Live read-only view over a registry that hides excluded tools.
@@ -96,6 +87,3 @@ class FilteredToolRegistry:
         if tool_call.name in self._excluded_tools:
             return ToolResult(f"Error: Unknown tool '{tool_call.name}'", is_error=True)
         return self._source.execute(tool_call)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._source, name)

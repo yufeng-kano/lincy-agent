@@ -39,7 +39,7 @@ def _handle(shell=None):
         core=core,
         console_adapter=console,
         cancel_controller=cancel,
-        shell_task_manager=shell or ShellTaskManager(),
+        shell_task_manager=shell or ShellTaskManager(ui_sink=MagicMock()),
     )
     return handle, core, cancel
 

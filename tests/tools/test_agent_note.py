@@ -8,7 +8,7 @@ docs/dev/agent-task-system.md for the full contract.
 from pathlib import Path
 
 from lincy.agent.note_store import NoteStore
-from lincy.tools.builtin import (
+from lincy.tools.builtin.agent_note import (
     AGENT_NOTE_DEFINITION,
     create_agent_note,
 )

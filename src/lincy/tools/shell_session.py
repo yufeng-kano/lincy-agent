@@ -42,6 +42,16 @@ _HEADLESS_BROWSER_LAUNCHERS = (
     "x-www-browser",
 )
 _HEADLESS_BROWSER_STUB_MESSAGE = "chat-agent headless shell blocked browser launcher"
+# Named control keys the shell control API can send: key -> (bytes, label).
+SHELL_KEY_SEQUENCES = {
+    "enter": (b"\n", "Enter"),
+    "up": (b"\x1b[A", "Up"),
+    "down": (b"\x1b[B", "Down"),
+    "left": (b"\x1b[D", "Left"),
+    "right": (b"\x1b[C", "Right"),
+    "tab": (b"\t", "Tab"),
+    "esc": (b"\x1b", "Escape"),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,33 +185,29 @@ class InteractiveShellSession:
             self._handoff_match_since = None
         return f"Forwarded input to shell session {self.session_id}."
 
-    def write_enter(self) -> str:
-        """Send a bare newline to the shell session."""
-        return self._write_control_bytes(b"\n", "Enter", preserve_waiting_state=True)
+    def write_key(self, key: str) -> str:
+        """Send one named control key (see SHELL_KEY_SEQUENCES).
 
-    def write_arrow_up(self) -> str:
-        """Send the Up arrow escape sequence to the shell session."""
-        return self._write_control_bytes(b"\x1b[A", "Up", preserve_waiting_state=True)
-
-    def write_arrow_down(self) -> str:
-        """Send the Down arrow escape sequence to the shell session."""
-        return self._write_control_bytes(b"\x1b[B", "Down", preserve_waiting_state=True)
-
-    def write_arrow_left(self) -> str:
-        """Send the Left arrow escape sequence to the shell session."""
-        return self._write_control_bytes(b"\x1b[D", "Left", preserve_waiting_state=True)
-
-    def write_arrow_right(self) -> str:
-        """Send the Right arrow escape sequence to the shell session."""
-        return self._write_control_bytes(b"\x1b[C", "Right", preserve_waiting_state=True)
-
-    def write_tab(self) -> str:
-        """Send Tab to the shell session."""
-        return self._write_control_bytes(b"\t", "Tab", preserve_waiting_state=True)
-
-    def write_escape(self) -> str:
-        """Send Escape to the shell session."""
-        return self._write_control_bytes(b"\x1b", "Escape", preserve_waiting_state=True)
+        A waiting_user_input state is kept so menu navigation can chain
+        several keys without waiting for the handoff rules to reclassify.
+        """
+        payload, label = SHELL_KEY_SEQUENCES[key]
+        with self._lock:
+            process = self._process
+            master_fd = self._master_fd
+        if process is None or master_fd is None or process.poll() is not None:
+            return "Error: shell session is no longer running."
+        try:
+            os.write(master_fd, payload)
+        except OSError as exc:
+            return f"Error: failed to write to shell session: {exc}"
+        with self._lock:
+            if self._state != "waiting_user_input":
+                self._state = "running"
+                self._last_handoff_rule_id = None
+                self._pending_handoff_rule_id = None
+                self._handoff_match_since = None
+        return f"Sent {label} to shell session {self.session_id}."
 
     def snapshot(self) -> ShellSessionSnapshot:
         """Return a thread-safe snapshot for UI events and the shell control API."""
@@ -311,7 +317,7 @@ class InteractiveShellSession:
         if not data:
             return
 
-        chunk = self._sanitize_chunk(data.decode("utf-8", errors="replace"))
+        chunk = _ANSI_ESCAPE_RE.sub("", data.decode("utf-8", errors="replace"))
         if not chunk:
             return
         with self._lock:
@@ -400,48 +406,12 @@ class InteractiveShellSession:
             return "(no output)"
         return output
 
-    def _sanitize_chunk(self, chunk: str) -> str:
-        return _ANSI_ESCAPE_RE.sub("", chunk)
-
-    def _sanitize_output(
-        self,
-        text: str,
-        *,
-        secrets: tuple[str, ...] | None = None,
-    ) -> str:
+    @staticmethod
+    def _sanitize_output(text: str, *, secrets: tuple[str, ...]) -> str:
         sanitized = text
-        if secrets is None:
-            with self._lock:
-                secrets = tuple(self._secret_inputs)
         for secret in secrets:
             sanitized = sanitized.replace(secret, "[REDACTED INPUT]")
         return sanitized
-
-    def _write_control_bytes(
-        self,
-        payload: bytes,
-        label: str,
-        *,
-        preserve_waiting_state: bool = False,
-    ) -> str:
-        with self._lock:
-            process = self._process
-            master_fd = self._master_fd
-        if process is None or master_fd is None or process.poll() is not None:
-            return "Error: shell session is no longer running."
-        try:
-            os.write(master_fd, payload)
-        except OSError as exc:
-            return f"Error: failed to write to shell session: {exc}"
-        with self._lock:
-            if preserve_waiting_state and self._state == "waiting_user_input":
-                pass
-            else:
-                self._state = "running"
-                self._last_handoff_rule_id = None
-                self._pending_handoff_rule_id = None
-                self._handoff_match_since = None
-        return f"Sent {label} to shell session {self.session_id}."
 
     def _ensure_headless_shim_dir(self) -> str:
         with self._lock:
