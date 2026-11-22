@@ -48,13 +48,10 @@ class TestBatchUpdate:
 
 
 class TestActions:
-    def test_agent_note_update_action_is_removed(self, tmp_path: Path):
-        note_store = NoteStore(tmp_path)
-        tool = create_agent_note(note_store)
+    def test_unknown_action_is_rejected(self, tmp_path: Path):
+        tool = create_agent_note(NoteStore(tmp_path))
 
-        result = tool(action="update", key="mood", value="專注")
-
-        assert result == "Error: unknown action 'update'"
+        assert tool(action="bogus", key="mood", value="x") == "Error: unknown action 'bogus'"
 
 
 class TestValueLengthGuardrail:

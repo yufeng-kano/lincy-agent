@@ -345,16 +345,9 @@ class TestUnknownAction:
         result = fn(action="invalid")
         assert "Error" in result
 
-    def test_legacy_add_is_removed(self, tmp_path):
+    def test_unexpected_argument_is_rejected(self, tmp_path):
         q = PersistentPriorityQueue(tmp_path / "q")
         fn = create_schedule_action(q)
-        result = fn(action="add")
-        assert "Error" in result
-        assert "unknown action" in result
-
-    def test_legacy_remove_argument_is_rejected(self, tmp_path):
-        q = PersistentPriorityQueue(tmp_path / "q")
-        fn = create_schedule_action(q)
-        result = fn(action="batch_remove", pending_id="x.json")
+        result = fn(action="batch_remove", bogus="x.json")
         assert "Error" in result
         assert "unexpected keys" in result

@@ -104,6 +104,7 @@ def test_unknown_alias_hint_lists_server_channels_only(tmp_path):
 
     result = fn(action="set", filter="mute", to="#nowhere @ Guild")
 
+    assert result.startswith("Error:")
     assert "#abyss @ Guild" in result
     assert "Alice" not in result
 
@@ -131,16 +132,6 @@ def test_allowlist_marks_and_blocks_other_channels(tmp_path):
     assert "listen_channels" in fn(action="set", filter="all", channel_id="2")
     assert history.get_channel_entry("2")["filter"] == "mention_only"
     assert json.loads(fn(action="set", filter="mute", channel_id="1"))["filter"] == "mute"
-
-
-def test_set_rejects_unknown_alias_with_known_targets(tmp_path):
-    fn, history, _, _ = _make_tool(tmp_path)
-    _register(history, "1", "#abyss @ Guild", "all")
-
-    result = fn(action="set", filter="mute", to="#nowhere @ Guild")
-
-    assert result.startswith("Error:")
-    assert "#abyss @ Guild" in result
 
 
 def test_set_needs_a_target_outside_discord(tmp_path):
