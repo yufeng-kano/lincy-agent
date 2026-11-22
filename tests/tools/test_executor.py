@@ -11,7 +11,7 @@ from lincy.tools.builtin.shell import (
     is_claude_code_stream_json_command,
 )
 from lincy.ui.claude_code_stream_json import (
-    parse_claude_code_stream_json_line,
+    claude_code_stream_json_tool_name,
     extract_text_from_claude_code_stream_json_lines,
 )
 
@@ -424,9 +424,7 @@ class TestClaudeCodeStreamJsonParser:
                 ],
             },
         })
-        ev = parse_claude_code_stream_json_line(line)
-        assert ev.kind == "tool_use"
-        assert ev.tool_name == "Edit"
+        assert claude_code_stream_json_tool_name(line) == "Edit"
 
     def test_parse_assistant_text_ignored(self):
         """Assistant message with only text is ignored (not shown during streaming)."""
@@ -437,33 +435,16 @@ class TestClaudeCodeStreamJsonParser:
                 "content": [{"type": "text", "text": "hello"}],
             },
         })
-        ev = parse_claude_code_stream_json_line(line)
-        assert ev.kind == "ignored"
-
-    def test_parse_result_event(self):
-        """Result event is parsed with final text."""
-        import json
-        line = json.dumps({
-            "type": "result",
-            "subtype": "success",
-            "result": "Done. Modified 3 files.",
-        })
-        ev = parse_claude_code_stream_json_line(line)
-        assert ev.kind == "result"
-        assert ev.text == "Done. Modified 3 files."
+        assert claude_code_stream_json_tool_name(line) is None
 
     def test_parse_system_event_ignored(self):
         """System init events are ignored."""
         import json
         line = json.dumps({"type": "system", "subtype": "init", "session_id": "abc"})
-        ev = parse_claude_code_stream_json_line(line)
-        assert ev.kind == "ignored"
+        assert claude_code_stream_json_tool_name(line) is None
 
-    def test_parse_non_json(self):
-        """Non-JSON lines are treated as plain text."""
-        ev = parse_claude_code_stream_json_line("just plain output")
-        assert ev.kind == "text"
-        assert ev.text == "just plain output"
+    def test_parse_non_json_ignored(self):
+        assert claude_code_stream_json_tool_name("just plain output") is None
 
     def test_extract_text_from_result_event(self):
         """Extract final text from result event."""

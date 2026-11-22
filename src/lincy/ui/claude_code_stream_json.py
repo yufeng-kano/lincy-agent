@@ -12,50 +12,26 @@ Claude Code's own envelope (NOT Anthropic API streaming events):
 """
 
 import json
-from dataclasses import dataclass
 
 
-@dataclass(slots=True)
-class ClaudeCodeStreamJsonEvent:
-    """A parsed Claude Code stream-json event relevant for display."""
+def claude_code_stream_json_tool_name(line: str) -> str | None:
+    """Name of the first tool_use block in an assistant stream-json line.
 
-    kind: str  # "tool_use", "text", "result", "ignored"
-    tool_name: str = ""
-    text: str = ""
-
-
-def parse_claude_code_stream_json_line(line: str) -> ClaudeCodeStreamJsonEvent:
-    """Parse a single Claude Code stream-json line into an event.
-
-    Returns an event with kind="ignored" for lines that are not
-    interesting for real-time display.
+    Returns None for every other line (plain text, system, result, user),
+    since only tool starts are shown during real-time streaming.
     """
     try:
         obj = json.loads(line)
     except (json.JSONDecodeError, TypeError):
-        # Not JSON -- treat as plain text output
-        return ClaudeCodeStreamJsonEvent(kind="text", text=line)
-
-    etype = obj.get("type", "")
-
-    # Assistant turn -- scan content blocks for tool_use
-    if etype == "assistant":
-        message = obj.get("message", {})
-        content = message.get("content", [])
-        if isinstance(content, list):
-            for block in content:
-                if isinstance(block, dict) and block.get("type") == "tool_use":
-                    return ClaudeCodeStreamJsonEvent(
-                        kind="tool_use",
-                        tool_name=block.get("name", "?"),
-                    )
-        return ClaudeCodeStreamJsonEvent(kind="ignored")
-
-    # Final result -- contains clean text
-    if etype == "result":
-        return ClaudeCodeStreamJsonEvent(kind="result", text=obj.get("result", ""))
-
-    return ClaudeCodeStreamJsonEvent(kind="ignored")
+        return None
+    if obj.get("type") != "assistant":
+        return None
+    content = obj.get("message", {}).get("content", [])
+    if isinstance(content, list):
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                return block.get("name", "?")
+    return None
 
 
 def extract_text_from_claude_code_stream_json_lines(lines: list[str]) -> str:

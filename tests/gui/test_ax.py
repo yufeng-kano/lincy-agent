@@ -1,6 +1,6 @@
 """Tests for gui/ax.py: tree filtering and rendering over a fake AX layer."""
 
-from lincy.gui.ax import Snapshot, build_snapshot
+from lincy.gui.ax import build_snapshot
 
 
 class Node:
@@ -329,13 +329,3 @@ class TestRootSelection:
         snapshot, _ = snap(FakeAccess(window, focused=button))
         assert snapshot.outside_focus == ""
         assert [e.label for e in snapshot.elements] == ["A"]
-
-
-def test_snapshot_model_defaults():
-    snapshot = Snapshot(
-        snapshot_id=1, app_name="A", bundle_id="b", pid=1, window_title="T",
-        window_bbox=(0, 0, 1, 1), window_changed=False, input_source="x",
-        elements=[], truncated=False,
-    )
-    assert snapshot.screenshot is None
-    assert snapshot.outside_focus == ""

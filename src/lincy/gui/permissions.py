@@ -18,17 +18,17 @@ _TERMINAL_NOTE = (
 )
 
 
-def accessibility_granted(*, prompt: bool = False) -> bool:
+# Both checks only read the grant: a system prompt would be attributed to
+# whichever program launched the check (Terminal), not the service.
+def accessibility_granted() -> bool:
     import ApplicationServices as AS
 
-    return bool(AS.AXIsProcessTrustedWithOptions({AS.kAXTrustedCheckOptionPrompt: prompt}))
+    return bool(AS.AXIsProcessTrustedWithOptions({AS.kAXTrustedCheckOptionPrompt: False}))
 
 
-def screen_recording_granted(*, request: bool = False) -> bool:
+def screen_recording_granted() -> bool:
     import Quartz
 
-    if request:
-        return bool(Quartz.CGRequestScreenCaptureAccess())
     return bool(Quartz.CGPreflightScreenCaptureAccess())
 
 

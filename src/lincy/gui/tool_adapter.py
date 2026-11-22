@@ -272,7 +272,7 @@ SCREENSHOT_BY_SUBAGENT_DEFINITION = ToolDefinition(
 def create_screenshot_by_subagent(
     worker: "GUIWorker",
     *,
-    save_dir: str | None = None,
+    save_dir: str,
     gui_lock: threading.Lock | None = None,
 ) -> Callable[..., str]:
     """Create screenshot_by_subagent tool that delegates to GUIWorker."""
