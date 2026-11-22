@@ -1,6 +1,6 @@
 # Inbound Preempt：同一對話的新訊息併入進行中的 turn
 
-brain 正在跑 tool loop 時，同一個對話又來了新訊息，系統不等這輪跑完：取消還沒執行的 tool call，把新訊息接在對話後面，brain 在同一輪直接接著處理。所有 channel 走同一條路，沒有 channel 特判。
+brain 正在跑 tool loop 時，同一個對話又來了新訊息，系統不等這輪跑完：取消還沒執行的 tool call，把新訊息接在對話後面，brain 在同一輪直接接著處理。使用者 channel（cli、Discord、Gmail）走同一條路；`system` 與背景任務結果（`worker`、`shell_task`）不觸發。
 
 ## 流程
 
@@ -24,11 +24,11 @@ brain prompt（`workspace/templates/kernel/agents/brain/prompts/system.md` 的�
 | Discord guild 頻道 | `discord:channel:{channel_id}`（頻道內任何人發言都算） |
 | Gmail | `gmail:thread:{thread_id}`，缺 thread 時 `gmail:sender:{email}` |
 | cli | 無 scope，比對整個 channel |
-| system、worker | 永不觸發 |
+| system、worker、shell_task | 永不觸發 |
 
 - scope resolver 算不出 scope 的訊息（cli）不寫 `scope_id`，退回比對整個 channel。
-- worker 結果每則回報的是不同任務，不算同一對話：處理某個 worker 結果時進來的另一個 worker 結果等下一輪，不取消進行中的 tool call。
-- `PersistentPriorityQueue.has_ready_pending_inbound` 與 `take_ready_pending_inbound` 只看 in-memory ready queue：delayed 訊息、其他 channel、system 訊息不算。
+- 背景任務結果（`worker`、`shell_task`）每則回報的是不同任務，不算同一對話：處理某個結果時進來的另一個結果等下一輪，不取消進行中的 tool call。
+- `PersistentPriorityQueue.has_ready_pending_inbound` 與 `take_ready_pending_inbound` 只看 in-memory ready queue：delayed 訊息、其他 channel、system 訊息、背景任務結果不算。
 - 跨 channel 不觸發：處理 cli 訊息時進來的 worker 結果或 Discord 訊息，等下一輪。
 
 ## 上限
