@@ -31,7 +31,6 @@ class ValidatedEnv:
     agent_os_dir: Path
     user_id: str
     display_name: str
-    timezone: str
     resume_id: str | None
     upgrade_message: str
 
@@ -103,7 +102,6 @@ def validate(*, new_session: bool, resume_id: str | None, probe_port: bool = Tru
         agent_os_dir=agent_os_dir,
         user_id=user_id,
         display_name=display_name,
-        timezone=config.app.timezone,
         resume_id=session_choice,
         upgrade_message=upgrade_message,
     )

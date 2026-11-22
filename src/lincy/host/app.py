@@ -1,16 +1,5 @@
 """FastAPI app assembly: control router always, web dashboard optionally.
 
-Expected ``lincy.web`` interface (written in parallel by the web phase):
-
-    lincy.web.settings.WebSettings.from_config(config: AppConfig) -> WebSettings
-    lincy.web.state.WebState()  (shared by the router and the lifespan)
-    lincy.web.api.create_router(settings: WebSettings, state: WebState) -> APIRouter
-    lincy.web.api.mount_static(app: FastAPI, settings: WebSettings) -> None
-    lincy.web.lifespan.web_lifespan(app: FastAPI, settings: WebSettings, state: WebState)
-        async context manager; sets app.state.web_status to
-        "loading" / "ready" / "unavailable" and never raises for data
-        initialization failures (web is an observer, not fatal).
-
 The web modules are imported inside include_web() so tests can build the
 control-only app without them. The host forbids lazy imports because a
 module first imported after `git pull` would load unverified code; this one

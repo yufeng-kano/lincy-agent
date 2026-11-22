@@ -92,7 +92,7 @@ def test_happy_path_requests_restart(repo):
     _, status = _run(manager, handle)
 
     assert status.state == "restart_pending"
-    assert (status.from_sha, status.to_sha, status.error) == (FROM, TO, None)
+    assert (status.from_sha, status.error) == (FROM, None)
     assert handle.restarts == 1
     assert runner.commands() == [
         "git rev-parse HEAD",

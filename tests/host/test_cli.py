@@ -9,14 +9,12 @@ from lincy.host.errors import WorkspaceNotReady
 
 def _health(**overrides):
     body = {
-        "status": "ok",
         "state": "ready",
         "pid": 42,
         "session_id": "s-1",
         "started_at": "2026-10-06T00:00:00+00:00",
         "git_sha": "aaaaaaa",
-        "upgrade": {"state": "idle", "from_sha": None, "to_sha": None, "error": None,
-                    "started_at": None},
+        "upgrade": {"state": "idle", "from_sha": None, "error": None},
         "web": "ready",
     }
     body.update(overrides)
@@ -126,8 +124,7 @@ def test_stop_posts_shutdown(server):
 
 
 def _upgrade_state(state, error=None):
-    upgrade = {"state": state, "from_sha": "a" * 40, "to_sha": None, "error": error,
-               "started_at": "t"}
+    upgrade = {"state": state, "from_sha": "a" * 40, "error": error}
     return (200, _health(upgrade=upgrade))
 
 

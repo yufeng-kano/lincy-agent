@@ -13,7 +13,6 @@ const wsStore = useWebSocketStore()
 
 const requests = ref<Record<string, unknown>[]>([])
 const total = ref(0)
-const loading = ref(false)
 
 function formatTime(iso: string): string {
   const d = new Date(iso)
@@ -42,40 +41,11 @@ const grouped = computed(() => {
   return groups
 })
 
-function _localDate(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
-const dateRange = computed(() => {
-  const today = new Date()
-  const to = _localDate(today)
-  if (dashStore.range === 'today') return { from: to, to }
-  if (dashStore.range === '7d') {
-    const d = new Date(today)
-    d.setDate(d.getDate() - 6)
-    return { from: _localDate(d), to }
-  }
-  if (dashStore.range === '30d') {
-    const d = new Date(today)
-    d.setDate(d.getDate() - 29)
-    return { from: _localDate(d), to }
-  }
-  return { from: dashStore.customFrom || to, to: dashStore.customTo || to }
-})
-
 async function load() {
-  loading.value = true
-  try {
-    const { from, to } = dateRange.value
-    const data = await fetchAllRequests(from, to, 500)
-    requests.value = data.requests || []
-    total.value = data.total || 0
-  } finally {
-    loading.value = false
-  }
+  const { from, to } = dashStore.dateRange
+  const data = await fetchAllRequests(from, to, 500)
+  requests.value = data.requests || []
+  total.value = data.total || 0
 }
 
 onMounted(() => {
@@ -87,9 +57,7 @@ onMounted(() => {
   })
 })
 
-watch(() => dashStore.range, load)
-watch(() => dashStore.customFrom, load)
-watch(() => dashStore.customTo, load)
+watch(() => dashStore.dateRange, load)
 </script>
 
 <template>

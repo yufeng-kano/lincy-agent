@@ -25,7 +25,6 @@ class ModelPricing:
     pricing_source: str = "litellm"
     pricing_source_url: str | None = None
     pricing_stale: bool = False
-    verified_at: date | None = None
     stale_after: date | None = None
 
     def is_stale(self, today: date | None = None) -> bool:
@@ -44,12 +43,8 @@ class PricingMetadata:
     stale: bool
 
 
-_LITELLM_PRICING_URL = (
-    "https://raw.githubusercontent.com/BerriAI/litellm/main/"
-    "model_prices_and_context_window.json"
-)
 _DEEPSEEK_PRICING_URL = "https://api-docs.deepseek.com/quick_start/pricing"
-_DEEPSEEK_VERIFIED_AT = date(2026, 5, 12)
+# Verified against the DeepSeek pricing page on 2026-05-12.
 _DEEPSEEK_STALE_AFTER = date(2026, 6, 12)
 
 
@@ -67,7 +62,6 @@ def builtin_pricing_overrides() -> dict[str, ModelPricing]:
             max_input_tokens=1_000_000,
             pricing_source="local_override",
             pricing_source_url=_DEEPSEEK_PRICING_URL,
-            verified_at=_DEEPSEEK_VERIFIED_AT,
             stale_after=_DEEPSEEK_STALE_AFTER,
         ),
         "deepseek/deepseek-v4-pro": ModelPricing(
@@ -77,7 +71,6 @@ def builtin_pricing_overrides() -> dict[str, ModelPricing]:
             max_input_tokens=1_000_000,
             pricing_source="local_override",
             pricing_source_url=_DEEPSEEK_PRICING_URL,
-            verified_at=_DEEPSEEK_VERIFIED_AT,
             stale_after=_DEEPSEEK_STALE_AFTER,
         ),
     }
@@ -94,8 +87,8 @@ def _apply_builtin_overrides(pricing: dict[str, ModelPricing]) -> dict[str, Mode
 def _parse_litellm_json(
     raw: dict,
     *,
+    source_url: str,
     source: str = "litellm",
-    source_url: str | None = _LITELLM_PRICING_URL,
     stale: bool = False,
 ) -> dict[str, ModelPricing]:
     """Parse LiteLLM model_prices JSON into a lookup dict."""
@@ -140,11 +133,7 @@ def _opt_int(v: int | str | None) -> int | None:
         return None
 
 
-async def fetch_pricing(
-    url: str,
-    cache_path: Path,
-    ttl_hours: int = 24,
-) -> dict[str, ModelPricing]:
+async def fetch_pricing(url: str, cache_path: Path, ttl_hours: int) -> dict[str, ModelPricing]:
     """Load pricing from local cache or fetch from remote."""
     # Try local cache first
     if cache_path.exists():
@@ -309,40 +298,24 @@ def get_pricing_metadata(
 
 
 def compute_request_cost(
-    provider: str | None,
-    model: str | None,
+    p: ModelPricing,
     prompt_tokens: int,
     completion_tokens: int,
     cache_read_tokens: int,
     cache_write_tokens: int,
-    pricing: dict[str, ModelPricing],
-    *,
-    served_upstream: str | None = None,
-) -> float | None:
+) -> float:
     """Compute cost for a single LLM request.
 
     prompt_tokens from Anthropic = base_input + cache_read + cache_write,
-    so base_input = prompt_tokens - cache_read - cache_write.
+    so base_input = prompt_tokens - cache_read - cache_write. Cache tokens
+    fall back to the input rate when the model has no cache price.
     """
-    model_key = resolve_model_key(provider, model, pricing, served_upstream=served_upstream)
-    if model_key is None:
-        return None
-    p = pricing[model_key]
-    base_input = prompt_tokens - cache_read_tokens - cache_write_tokens
-    if base_input < 0:
-        base_input = 0
-
-    cost = base_input * p.input_cost_per_token
-    cost += completion_tokens * p.output_cost_per_token
-
-    if cache_read_tokens > 0 and p.cache_read_input_token_cost is not None:
-        cost += cache_read_tokens * p.cache_read_input_token_cost
-    elif cache_read_tokens > 0:
-        cost += cache_read_tokens * p.input_cost_per_token
-
-    if cache_write_tokens > 0 and p.cache_creation_input_token_cost is not None:
-        cost += cache_write_tokens * p.cache_creation_input_token_cost
-    elif cache_write_tokens > 0:
-        cost += cache_write_tokens * p.input_cost_per_token
-
-    return cost
+    base_input = max(prompt_tokens - cache_read_tokens - cache_write_tokens, 0)
+    cache_read_rate = p.cache_read_input_token_cost
+    cache_write_rate = p.cache_creation_input_token_cost
+    return (
+        base_input * p.input_cost_per_token
+        + completion_tokens * p.output_cost_per_token
+        + cache_read_tokens * (p.input_cost_per_token if cache_read_rate is None else cache_read_rate)
+        + cache_write_tokens * (p.input_cost_per_token if cache_write_rate is None else cache_write_rate)
+    )

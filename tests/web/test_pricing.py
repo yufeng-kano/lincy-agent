@@ -17,13 +17,11 @@ def test_deepseek_v4_pro_uses_local_original_pricing_override():
     pricing = builtin_pricing_overrides()
 
     cost = compute_request_cost(
-        provider="deepseek",
-        model="deepseek-v4-pro",
+        pricing["deepseek/deepseek-v4-pro"],
         prompt_tokens=1000,
         completion_tokens=100,
         cache_read_tokens=200,
         cache_write_tokens=0,
-        pricing=pricing,
     )
 
     assert cost == pytest.approx(
@@ -103,16 +101,14 @@ def test_profile_model_prices_records_without_an_upstream():
     assert resolve_model_key("kano_proxy", "brain-agent", pricing) is None
 
 
-def test_request_cost_uses_the_upstream_rate():
+
+def test_cache_tokens_fall_back_to_the_input_rate_without_a_cache_price():
     cost = compute_request_cost(
-        provider="kano_proxy",
-        model="brain-agent",
+        _RATE,
         prompt_tokens=1000,
         completion_tokens=100,
-        cache_read_tokens=0,
-        cache_write_tokens=0,
-        pricing={"claude-opus-5-5": _RATE},
-        served_upstream="claude-code/claude-opus-5-5",
+        cache_read_tokens=300,
+        cache_write_tokens=200,
     )
 
     assert cost == pytest.approx(1000 * 1e-06 + 100 * 2e-06)

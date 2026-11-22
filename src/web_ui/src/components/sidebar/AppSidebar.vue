@@ -7,7 +7,6 @@ interface NavItem {
   name: string
   path: string
   enabled: boolean
-  label?: string
 }
 
 const navItems: NavItem[] = [
@@ -36,10 +35,9 @@ const navItems: NavItem[] = [
         </router-link>
         <div
           v-else
-          class="flex items-center gap-2 px-3 py-2 text-sm text-[#D1D5DB] cursor-default"
+          class="flex items-center px-3 py-2 text-sm text-[#D1D5DB] cursor-default"
         >
           {{ item.name }}
-          <span v-if="item.label" class="text-[10px]">{{ item.label }}</span>
         </div>
       </template>
     </nav>

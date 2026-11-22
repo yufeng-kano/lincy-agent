@@ -107,7 +107,6 @@ def test_all_requests_reports_pricing_source_status():
     assert summary.pricing_sources == [
         {
             "source": "local_override",
-            "source_url": "https://api-docs.deepseek.com/quick_start/pricing",
             "stale": False,
             "count": 1,
         }
@@ -312,13 +311,12 @@ def test_all_requests_filters_by_response_ts_not_session_created():
 
     today_only = cache.get_all_requests(date(2026, 7, 11), date(2026, 7, 11))
     assert len(today_only) == 1
-    assert today_only[0]["provider"] == "openrouter"
     assert today_only[0]["model"] == "x-ai/grok-4.5"
     assert today_only[0]["read_cache_rate"] == 0.75
 
-    # Newest first: openrouter before the older kano_proxy call.
+    # Newest first: the openrouter call before the older kano_proxy one.
     week = cache.get_all_requests(date(2026, 7, 5), date(2026, 7, 11))
-    assert [r["provider"] for r in week] == ["openrouter", "kano_proxy"]
+    assert [r["model"] for r in week] == ["x-ai/grok-4.5", "claude-opus-4-8"]
 
     sessions = cache.get_sessions_in_range(date(2026, 7, 11), date(2026, 7, 11))
     assert len(sessions) == 1
@@ -327,10 +325,11 @@ def test_all_requests_filters_by_response_ts_not_session_created():
     dash = cache.get_dashboard(date(2026, 7, 11), date(2026, 7, 11))
     assert dash.total_sessions == 1
     assert dash.total_turns == 0  # no turns recorded in fixture
-    assert dash.total_prompt_tokens == 200
     assert dash.total_cost == 0.2
-    assert dash.daily_costs[0]["date"] == "2026-07-11"
-    assert dash.daily_costs[0]["prompt_tokens"] == 200
+    assert dash.read_cache_rate == 0.75
+    assert dash.daily_costs == [
+        {"date": "2026-07-11", "cost": 0.2, "read_cache_rate": 0.75, "brain_read_cache_rate": None}
+    ]
 
 
 def _response(**overrides) -> ResponseMetrics:
@@ -365,7 +364,6 @@ def test_all_requests_exposes_the_serving_fallback():
     rows = cache.get_all_requests(date(2026, 4, 11), date(2026, 4, 11))
 
     # The intended profile is unchanged; the served fields are additive.
-    assert rows[0]["provider"] == "kano_proxy"
     assert rows[0]["model"] == "brain-agent"
     assert rows[0]["served_provider"] == "heyroute"
     assert rows[0]["served_model"] == "deepseek-v3"
@@ -414,18 +412,11 @@ def test_session_detail_responses_carry_served_fields():
         TurnMetrics(
             turn_id="turn_000001",
             ts_started=datetime(2026, 4, 11, 12, 0, tzinfo=UTC),
-            ts_finished=datetime(2026, 4, 11, 12, 1, tzinfo=UTC),
             channel="cli",
             sender="alice",
-            status="completed",
             llm_rounds=1,
             max_prompt_tokens=1000,
-            total_prompt_tokens=1000,
-            read_cache_rate=None,
-            cache_read_tokens=500,
             cache_write_tokens=0,
-            write_cache_measurable=True,
-            total_cost=None,
             responses=cache._responses["s1"],
         )
     ]
@@ -459,7 +450,6 @@ def test_dashboard_reports_brain_only_read_cache_rate():
     assert dash.read_cache_rate == 1900 / 4000
     assert dash.brain_read_cache_rate == 0.95
     assert dash.daily_costs[0]["brain_read_cache_rate"] == 0.95
-    assert dash.daily_costs[0]["brain_prompt_tokens"] == 2000
 
 
 def test_dashboard_brain_read_cache_rate_is_none_without_brain_rows():
@@ -598,8 +588,6 @@ def test_turn_read_cache_rate_counts_plain_chat_rows_on_both_sides(tmp_path):
 
     [tm] = cache._turns[session_id]
     assert tm.read_cache_rate == pytest.approx(260_000 / 300_000)
-    # The turn row's cache column covers the same rows as its prompt total.
-    assert tm.cache_read_tokens == 260_000
 
 
 def test_session_peak_prompt_ignores_plain_chat_rows(tmp_path):
@@ -624,4 +612,3 @@ def test_session_peak_prompt_ignores_plain_chat_rows(tmp_path):
 
     assert summary is not None
     assert summary.peak_prompt_tokens == 120_000
-    assert summary.total_prompt_tokens == 300_000

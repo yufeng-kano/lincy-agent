@@ -2,7 +2,7 @@ import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { fetchDashboard, fetchSessions } from '@/api/client'
 
-export type DateRange = 'today' | '7d' | '30d' | 'month' | 'custom'
+export type DateRange = 'today' | '7d' | '30d' | 'month'
 
 function formatDate(d: Date): string {
   const y = d.getFullYear()
@@ -11,10 +11,9 @@ function formatDate(d: Date): string {
   return `${y}-${m}-${day}`
 }
 
-function getRange(range: DateRange, selectedMonth: string, customFrom?: string, customTo?: string) {
+function getRange(range: DateRange, selectedMonth: string) {
   const today = new Date()
   const to = formatDate(today)
-  if (range === 'today') return { from: to, to }
   if (range === '7d') {
     const d = new Date(today)
     d.setDate(d.getDate() - 6)
@@ -32,41 +31,29 @@ function getRange(range: DateRange, selectedMonth: string, customFrom?: string, 
     const last = new Date(y, m, 0) // last day of month
     return { from: formatDate(first), to: formatDate(last) }
   }
-  return { from: customFrom || to, to: customTo || to }
+  return { from: to, to }
 }
 
 export const useDashboardStore = defineStore('dashboard', () => {
   const range = ref<DateRange>('today')
   const selectedMonth = ref('')
-  const customFrom = ref('')
-  const customTo = ref('')
   const summary = ref<Record<string, unknown> | null>(null)
   const sessions = ref<Record<string, unknown>[]>([])
-  const totalSessions = ref(0)
-  const loading = ref(false)
 
-  const dateRange = computed(() => getRange(range.value, selectedMonth.value, customFrom.value, customTo.value))
+  const dateRange = computed(() => getRange(range.value, selectedMonth.value))
 
   async function refresh() {
-    loading.value = true
-    try {
-      const { from, to } = dateRange.value
-      const [dashData, sessData] = await Promise.all([
-        fetchDashboard(from, to),
-        fetchSessions(from, to, 50),
-      ])
-      summary.value = dashData
-      sessions.value = sessData.sessions || []
-      totalSessions.value = sessData.total || 0
-    } finally {
-      loading.value = false
-    }
+    const { from, to } = dateRange.value
+    const [dashData, sessData] = await Promise.all([
+      fetchDashboard(from, to),
+      fetchSessions(from, to, 50),
+    ])
+    summary.value = dashData
+    sessions.value = sessData.sessions || []
   }
 
-  function setRange(r: DateRange, from?: string, to?: string) {
+  function setRange(r: DateRange) {
     range.value = r
-    if (from) customFrom.value = from
-    if (to) customTo.value = to
     refresh()
   }
 
@@ -76,5 +63,5 @@ export const useDashboardStore = defineStore('dashboard', () => {
     refresh()
   }
 
-  return { range, selectedMonth, customFrom, customTo, summary, sessions, totalSessions, loading, refresh, setRange, setMonth }
+  return { range, selectedMonth, dateRange, summary, sessions, refresh, setRange, setMonth }
 })

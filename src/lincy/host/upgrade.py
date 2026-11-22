@@ -7,7 +7,6 @@ import os
 import sys
 import threading
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
 from pathlib import Path
 
 from ..agent.handle import AgentHandle
@@ -25,9 +24,7 @@ _STDERR_TAIL = 2000
 class UpgradeStatus:
     state: str = "idle"
     from_sha: str | None = None
-    to_sha: str | None = None
     error: str | None = None
-    started_at: str | None = None
 
 
 class _StepFailed(HostError):
@@ -57,11 +54,7 @@ class UpgradeManager:
                 raise UpgradeInProgress(f"upgrade already in progress ({self._status.state})")
             # from_sha is resolved up front because the 202 response carries it.
             from_sha = self._git("rev-parse", "HEAD")
-            self._status = UpgradeStatus(
-                state="fetching",
-                from_sha=from_sha,
-                started_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            )
+            self._status = UpgradeStatus(state="fetching", from_sha=from_sha)
             started = self._status
         self._thread = threading.Thread(
             target=self._run, args=(handle, from_sha), name="lincy-upgrade", daemon=True
@@ -104,9 +97,9 @@ class UpgradeManager:
             self._git("fetch", "origin", branch)
             remote_sha = self._git("rev-parse", f"origin/{branch}")
             if remote_sha == from_sha:
-                self._set(state="up_to_date", to_sha=from_sha)
+                self._set(state="up_to_date")
                 return
-            self._set(state="pulling", to_sha=remote_sha)
+            self._set(state="pulling")
             self._git("pull", "--ff-only")
         except Exception as e:
             # Nothing has been pulled yet, so the disk still matches memory.

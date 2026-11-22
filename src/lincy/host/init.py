@@ -17,6 +17,7 @@ from ..gui.permissions import (
 from ..llm import create_agent_client
 from ..llm.session import llm_session
 from ..llm.schema import Message
+from ..timezone_utils import configure_runtime_timezone
 from ..tools import (
     ToolRegistry,
     ShellExecutor,
@@ -183,8 +184,6 @@ def init_command() -> None:
 
     config = load_config()
     agent_os_dir = config.get_agent_os_dir()
-
-    from ..timezone_utils import configure_runtime_timezone
     configure_runtime_timezone(config.app.timezone)
 
     console.print(f"[blue]Initializing workspace at:[/blue] {agent_os_dir}")
