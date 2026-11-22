@@ -287,7 +287,7 @@ class TestDebugArtifacts:
             turn_metadata=None,
         )
         mgr.record_compaction(
-            source="codex_remote",
+            source="compactor",
             trigger="soft_limit",
             removed_messages=7,
             fallback=False,
@@ -309,7 +309,7 @@ class TestDebugArtifacts:
         turn = SessionTurnRecord.model_validate_json(
             turn_path.read_text(encoding="utf-8").strip().splitlines()[-1]
         )
-        assert turn.compaction_source == "codex_remote"
+        assert turn.compaction_source == "compactor"
         assert turn.compaction_trigger == "soft_limit"
         assert turn.compacted_messages_removed == 7
         assert turn.compaction_fallback is False
@@ -322,7 +322,7 @@ class TestDebugArtifacts:
         ]
         compaction_event = next(event for event in events if event["kind"] == "compaction")
         assert compaction_event["data"] == {
-            "source": "codex_remote",
+            "source": "compactor",
             "trigger": "soft_limit",
             "removed_messages": 7,
             "fallback": False,

@@ -525,7 +525,7 @@ def test_chat_with_tools_textifies_synthetic_tool_history(monkeypatch):
                     name="_load_skill_prerequisite",
                     arguments={
                         "skill_id": "discord-messaging",
-                        "path": "kernel/builtin-skills/discord-messaging/guide.md",
+                        "path": "kernel/builtin-skills/discord-messaging/SKILL.md",
                     },
                 )
             ],

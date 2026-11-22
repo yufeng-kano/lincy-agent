@@ -54,9 +54,6 @@ class _NoteMutatingRegistry:
     def has_tool(self, name: str) -> bool:
         return name == "dummy"
 
-    def is_concurrency_safe(self, name: str) -> bool:
-        return False
-
     def execute(self, tool_call: ToolCall) -> ToolResult:
         del tool_call
         self._note_store.update(key="location", value="changed-mid-turn")

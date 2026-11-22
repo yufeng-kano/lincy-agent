@@ -142,8 +142,8 @@ def test_debug_wrapper_leaves_served_unknown_without_failover():
         _Client(),
         sink=sink,
         client_label="brain",
-        provider="codex",
-        model="gpt-5.4",
+        provider="openai",
+        model="gpt-4o",
     )
 
     assert wrapped.chat([Message(role="user", content="hi")]) == "ok"
