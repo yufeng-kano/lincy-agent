@@ -1556,6 +1556,16 @@ class DiscordAdapter:
                 continue
             cursor = self._history.get_cursor(channel_id)
             last_reviewed = int(cursor.get("last_reviewed_seq", 0))
+            if last_reviewed <= 0:
+                # No review position: the cursor is new, or cursors.json was
+                # lost or unreadable (it loads as {}). Replaying from seq 0
+                # would send the channel's whole stored history to the brain
+                # as one inbound, so never catch up here; record the latest
+                # known seq as the baseline when there is one.
+                next_seq = int(cursor.get("next_event_seq", 1))
+                if next_seq > 1:
+                    self._history.mark_reviewed(channel_id, seq=next_seq - 1)
+                continue
             events = self._history.get_events_after_seq(channel_id, last_reviewed)
             own_id = self._self_user_id
             if own_id:

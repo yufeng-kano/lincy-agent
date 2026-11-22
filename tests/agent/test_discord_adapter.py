@@ -602,6 +602,7 @@ class TestDiscordAdapterIngest:
         creates = [e for e in history.read_events("123") if e["event_type"] == "message_create"]
         assert [e["message_id"] for e in creates] == ["100", "200"]
 
+
     async def test_periodic_review_waits_for_own_user_id(self, tmp_path):
         adapter, _, history = _make_adapter(tmp_path)
         adapter._agent = _FakeAgent()
@@ -1261,6 +1262,66 @@ class TestDiscordPresence:
         assert inbound.metadata["is_dm"] is True
         assert inbound.metadata["reply_to"] == "42"
         assert "lost message" in inbound.content
+
+    @staticmethod
+    def _seed_dm_channel(history, count):
+        history.upsert_channel(
+            channel_id="1",
+            guild_id=None,
+            guild_name=None,
+            channel_name="dm",
+            alias="Alice",
+            filter_mode="all",
+            source="dm",
+            extra={"dm_peer_user_id": "42"},
+        )
+        for i in range(1, count + 1):
+            history.append_message_create(
+                channel_id="1",
+                event={
+                    "event_time": "2026-03-01T10:00:00+00:00",
+                    "message_id": f"m{i}",
+                    "message_time": "2026-03-01T10:00:00+00:00",
+                    "author_id": "42",
+                    "author_name": "alice",
+                    "author_display_name": "Alice",
+                    "raw_content": f"old message {i}",
+                    "embeds": [],
+                    "stickers": [],
+                    "attachments": [],
+                    "normalized_text": f"old message {i}",
+                    "reply_to_message_id": None,
+                    "reply_to_author_id": None,
+                    "reply_to_author_name": None,
+                    "reply_to_preview_text": None,
+                },
+            )
+
+    async def test_catchup_without_review_position_sets_baseline_instead_of_replaying(self, tmp_path):
+        adapter, _, history = _make_adapter(tmp_path)
+        adapter._agent = _FakeAgent()
+        adapter._self_user_id = "999"
+        self._seed_dm_channel(history, 1)
+
+        adapter._catchup_unreviewed_dm_events()
+
+        assert adapter._agent.enqueued == []
+        assert history.get_cursor("1")["last_reviewed_seq"] == 1
+
+    async def test_catchup_after_lost_cursors_file_does_not_replay_history(self, tmp_path):
+        _, _, history = _make_adapter(tmp_path)
+        self._seed_dm_channel(history, 30)
+        history.mark_reviewed("1", seq=30)
+        # cursors.json is rewritten in place; a crash mid-write leaves it
+        # empty and it then loads as {}.
+        (history.base_dir / "cursors.json").write_text("", encoding="utf-8")
+
+        adapter, _, history = _make_adapter(tmp_path)
+        adapter._agent = _FakeAgent()
+        adapter._self_user_id = "999"
+        adapter._catchup_unreviewed_dm_events()
+
+        assert adapter._agent.enqueued == []
 
 
 @pytest.mark.asyncio
