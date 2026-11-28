@@ -9,7 +9,12 @@ from unittest.mock import call, patch
 import pytest
 
 from lincy.gui.desktop import StaleIndexError, StateReadError
-from lincy.gui.manager import _ONE_TOOL_ERROR, _STALE_STUB_SUFFIX, GUIManager
+from lincy.gui.manager import (
+    _PRE_TERMINAL_SKIP,
+    _STALE_STUB_SUFFIX,
+    _TERMINAL_BATCH_SKIP,
+    GUIManager,
+)
 from lincy.gui.session import GUISessionStore
 from lincy.llm.schema import ContentPart, LLMResponse, Message, ToolCall
 
@@ -51,43 +56,56 @@ class FakeBackend:
         self.frozen = frozen
         self.prepare_error = prepare_error
         self.errors: dict[str, Exception] = {}
+        self.interrupts: list[str | None] = []
+        self._snapshot_counter = 0
 
-    def _record(self, name, *args, **kwargs):
+    def _record(self, name, *args, settle=True, **kwargs):
         self.calls.append((name, args, kwargs))
         if name in self.errors:
             raise self.errors[name]
-        text = "Window: Same" if self.frozen else f"Window: after {name} #{len(self.calls)}"
+        if not settle:
+            return None
+        self._snapshot_counter += 1
+        text = "Window: Same" if self.frozen else f"Window: after {name} #{self._snapshot_counter}"
         shot = self.screenshots.pop(0) if self.screenshots else _IMAGE
-        return FakeSnapshot(text, len(self.calls), shot)
+        return FakeSnapshot(text, self._snapshot_counter, shot)
 
     def prepare(self, app):
         if self.prepare_error is not None:
             raise self.prepare_error
         return self._record("prepare", app)
 
+    def settle(self):
+        return self._record("settle")
+
+    def check_batch_interrupted(self):
+        if self.interrupts:
+            return self.interrupts.pop(0)
+        return None
+
     def get_state(self):
         return self._record("get_state")
 
-    def open_app(self, name):
-        return self._record("open_app", name)
+    def open_app(self, name, *, settle=True):
+        return self._record("open_app", name, settle=settle)
 
-    def click(self, **kwargs):
-        return self._record("click", **kwargs)
+    def click(self, *, settle=True, **kwargs):
+        return self._record("click", settle=settle, **kwargs)
 
-    def drag(self, x1, y1, x2, y2):
-        return self._record("drag", x1, y1, x2, y2)
+    def drag(self, x1, y1, x2, y2, *, settle=True):
+        return self._record("drag", x1, y1, x2, y2, settle=settle)
 
-    def scroll(self, **kwargs):
-        return self._record("scroll", **kwargs)
+    def scroll(self, *, settle=True, **kwargs):
+        return self._record("scroll", settle=settle, **kwargs)
 
-    def type_text(self, text):
-        return self._record("type_text", text)
+    def type_text(self, text, *, settle=True):
+        return self._record("type_text", text, settle=settle)
 
-    def press_key(self, key):
-        return self._record("press_key", key)
+    def press_key(self, key, *, settle=True):
+        return self._record("press_key", key, settle=settle)
 
-    def set_input_source(self, source_id):
-        return self._record("set_input_source", source_id)
+    def set_input_source(self, source_id, *, settle=True):
+        return self._record("set_input_source", source_id, settle=settle)
 
 
 class FakeClient:
@@ -111,6 +129,7 @@ class FakeClient:
 
 def make_manager(tmp_path, client, backend=None, **kwargs):
     backend = backend or FakeBackend()
+    kwargs.setdefault("batch_action_delay", 0.0)
     manager = GUIManager(
         client,
         backend,
@@ -293,25 +312,97 @@ class TestActions:
         ]
 
 
-class TestOneToolPerResponse:
-    def test_only_first_call_runs(self, tmp_path):
+class TestBatchExecution:
+    def test_multi_action_batch_runs_sequentially_and_settles_once(self, tmp_path):
+        client = FakeClient([
+            LLMResponse(tool_calls=[
+                ToolCall(id="1", name="click", arguments={"index": 1, "state": 1}),
+                ToolCall(id="2", name="type_text", arguments={"text": "A309"}),
+                ToolCall(id="3", name="click", arguments={"index": 2, "state": 1}),
+                ToolCall(id="4", name="type_text", arguments={"text": "500"}),
+            ]),
+            done("filled"),
+        ])
+        manager, backend = make_manager(tmp_path, client)
+        result = manager.execute_task("Fill two fields")
+        assert result.status == "success"
+        assert result.steps_used == 1
+        assert [c[0] for c in backend.calls] == [
+            "prepare", "click", "type_text", "click", "type_text",
+        ]
+        # Only prepare (#1) and the last action (#2) produced snapshots.
+        assert backend._snapshot_counter == 2
+        msgs = tool_messages(client)
+        assert [m.tool_call_id for m in msgs] == ["1", "2", "3", "4"]
+        assert msgs[0].content == "OK (batch 1/4)"
+        assert msgs[1].content == "OK (batch 2/4)"
+        assert msgs[2].content == "OK (batch 3/4)"
+        assert [p.type for p in msgs[3].content] == ["text", "image"]
+        assert msgs[3].content[0].text.startswith("State 2")
+
+    def test_scroll_at_end_of_batch_runs_all_actions(self, tmp_path):
+        client = FakeClient([
+            LLMResponse(tool_calls=[
+                ToolCall(id="1", name="click", arguments={"index": 1, "state": 1}),
+                ToolCall(id="2", name="type_text", arguments={"text": "A309"}),
+                ToolCall(id="3", name="scroll", arguments={"index": 12, "state": 1, "direction": "down", "amount": 10}),
+            ]),
+            done(),
+        ])
+        manager, backend = make_manager(tmp_path, client)
+        result = manager.execute_task("Fill then scroll")
+        assert result.status == "success"
+        assert [c[0] for c in backend.calls] == ["prepare", "click", "type_text", "scroll"]
+        msgs = tool_messages(client)
+        assert msgs[0].content == "OK (batch 1/3)"
+        assert msgs[1].content == "OK (batch 2/3)"
+        assert msgs[2].content[0].text.startswith("State 2")
+
+    @pytest.mark.parametrize("barrier_name,barrier_args", [
+        ("scroll", {"x": 10, "y": 10, "direction": "down"}),
+        ("open_app", {"name": "Finder"}),
+        ("drag", {"x1": 1, "y1": 2, "x2": 3, "y2": 4}),
+        ("get_state", {}),
+    ])
+    def test_barrier_stops_batch_and_skips_trailing_calls(self, tmp_path, barrier_name, barrier_args):
+        client = FakeClient([
+            LLMResponse(tool_calls=[
+                ToolCall(id="1", name="click", arguments={"x": 5, "y": 5}),
+                ToolCall(id="2", name=barrier_name, arguments=barrier_args),
+                ToolCall(id="3", name="type_text", arguments={"text": "should skip"}),
+            ]),
+            done(),
+        ])
+        manager, backend = make_manager(tmp_path, client)
+        result = manager.execute_task("Barrier test")
+        assert result.status == "success"
+        assert [c[0] for c in backend.calls] == ["prepare", "click", barrier_name]
+        msgs = tool_messages(client)
+        assert msgs[0].content == "OK (batch 1/3)"
+        assert msgs[1].content[0].text.startswith("State 2")
+        assert f"batch stopped after '{barrier_name}'" in msgs[2].content
+
+    def test_terminal_after_actions_is_skipped(self, tmp_path):
         client = FakeClient([
             LLMResponse(tool_calls=[
                 ToolCall(id="1", name="click", arguments={"index": 1}),
                 ToolCall(id="2", name="click", arguments={"index": 2}),
                 ToolCall(id="3", name="done", arguments={"summary": "too early"}),
+                ToolCall(id="4", name="type_text", arguments={"text": "after done"}),
             ]),
             done("real done"),
         ])
         manager, backend = make_manager(tmp_path, client)
-        result = manager.execute_task("Click once")
-        assert [c[0] for c in backend.calls] == ["prepare", "click"]
+        result = manager.execute_task("Click then done")
+        assert [c[0] for c in backend.calls] == ["prepare", "click", "click"]
         assert result.steps_used == 1
         assert result.summary == "real done"
         msgs = tool_messages(client)
-        assert [m.tool_call_id for m in msgs] == ["1", "2", "3"]
-        assert msgs[1].content == _ONE_TOOL_ERROR
-        assert msgs[2].content == _ONE_TOOL_ERROR
+        assert [m.tool_call_id for m in msgs] == ["1", "2", "3", "4"]
+        assert msgs[0].content == "OK (batch 1/4)"
+        assert msgs[1].content[0].text.startswith("State 2")
+        assert msgs[2].content == _TERMINAL_BATCH_SKIP
+        assert msgs[3].content == _PRE_TERMINAL_SKIP
 
     def test_terminal_first_wins(self, tmp_path):
         client = FakeClient([
@@ -324,6 +415,103 @@ class TestOneToolPerResponse:
         result = manager.execute_task("Finish")
         assert result.status == "success"
         assert [c[0] for c in backend.calls] == ["prepare"]
+
+    def test_focus_change_interrupts_batch_and_settles(self, tmp_path):
+        client = FakeClient([
+            LLMResponse(tool_calls=[
+                ToolCall(id="1", name="click", arguments={"x": 10, "y": 10}),
+                ToolCall(id="2", name="type_text", arguments={"text": "nope"}),
+                ToolCall(id="3", name="press_key", arguments={"key": "Return"}),
+            ]),
+            done(),
+        ])
+        backend = FakeBackend()
+        backend.interrupts = ["focused window changed"]
+        manager, _ = make_manager(tmp_path, client, backend)
+        result = manager.execute_task("Popup test")
+        assert result.status == "success"
+        assert [c[0] for c in backend.calls] == ["prepare", "click", "settle"]
+        msgs = tool_messages(client)
+        assert "[Batch stopped after this action: focused window changed]" in msgs[0].content[0].text
+        assert "State 2" in msgs[0].content[0].text
+        assert "Skipped: focused window changed after action 1" in msgs[1].content
+        assert "Skipped: focused window changed after action 1" in msgs[2].content
+
+    def test_max_batch_actions_cap_skips_excess(self, tmp_path):
+        client = FakeClient([
+            LLMResponse(tool_calls=[
+                ToolCall(id="1", name="click", arguments={"x": 1, "y": 1}),
+                ToolCall(id="2", name="type_text", arguments={"text": "a"}),
+                ToolCall(id="3", name="type_text", arguments={"text": "b"}),
+            ]),
+            done(),
+        ])
+        manager, backend = make_manager(tmp_path, client, max_batch_actions=1)
+        result = manager.execute_task("Single step cap")
+        assert result.status == "success"
+        assert [c[0] for c in backend.calls] == ["prepare", "click"]
+        msgs = tool_messages(client)
+        assert msgs[0].content[0].text.startswith("State 2")
+        assert "batch limit (1) reached" in msgs[1].content
+        assert "batch limit (1) reached" in msgs[2].content
+
+    def test_error_after_earlier_action_attaches_settled_state(self, tmp_path):
+        client = FakeClient([
+            LLMResponse(tool_calls=[
+                ToolCall(id="1", name="click", arguments={"x": 5, "y": 5}),
+                ToolCall(id="2", name="press_key", arguments={"key": "BadKey"}),
+                ToolCall(id="3", name="type_text", arguments={"text": "skipped"}),
+            ]),
+            done(),
+        ])
+        backend = FakeBackend()
+        backend.errors["press_key"] = ValueError("unsupported key: BadKey")
+        manager, _ = make_manager(tmp_path, client, backend)
+        result = manager.execute_task("Mid-batch error")
+        assert result.status == "success"
+        assert [c[0] for c in backend.calls] == ["prepare", "click", "press_key", "settle"]
+        msgs = tool_messages(client)
+        assert msgs[0].content == "OK (batch 1/3)"
+        assert [p.type for p in msgs[1].content] == ["text", "image"]
+        assert "Error: unsupported key: BadKey" in msgs[1].content[0].text
+        assert "State 2" in msgs[1].content[0].text
+        assert msgs[2].content == "Skipped: earlier action failed."
+
+    def test_repeated_batch_with_unchanged_state_pauses(self, tmp_path):
+        batch = lambda i: LLMResponse(tool_calls=[
+            ToolCall(id=f"{i}a", name="click", arguments={"index": 1, "state": i + 1}),
+            ToolCall(id=f"{i}b", name="type_text", arguments={"text": "x"}),
+        ])
+        client = FakeClient([batch(0), batch(1), batch(2), LLMResponse(content="Stuck.")])
+        manager, _ = make_manager(tmp_path, client, FakeBackend(frozen=True), repeat_limit=3)
+        result = manager.execute_task("Stuck batch")
+        assert result.status == "paused"
+        assert result.steps_used == 3
+        assert "repeated 3 times" in result.summary
+        assert "batch (click, type_text)" in result.summary
+
+    def test_cancel_mid_batch_stops_before_next_action(self, tmp_path):
+        cancel = threading.Event()
+        client = FakeClient([
+            LLMResponse(tool_calls=[
+                ToolCall(id="1", name="click", arguments={"x": 5, "y": 5}),
+                ToolCall(id="2", name="type_text", arguments={"text": "never"}),
+            ]),
+            done(),
+        ])
+
+        class CancelAfterClickBackend(FakeBackend):
+            def click(self, *, settle=True, **kwargs):
+                res = super().click(settle=settle, **kwargs)
+                cancel.set()
+                return res
+
+        backend = CancelAfterClickBackend()
+        manager, _ = make_manager(tmp_path, client, backend, is_cancel_requested=cancel.is_set)
+        result = manager.execute_task("Cancel mid-batch")
+        assert result.status == "failed"
+        assert "cancel" in result.summary.lower()
+        assert [c[0] for c in backend.calls] == ["prepare", "click"]
 
 
 class TestPause:

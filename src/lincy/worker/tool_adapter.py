@@ -23,7 +23,7 @@ WORKER_TOOL_DEFINITION = ToolDefinition(
     description=(
         "Delegate a multi-step task to an autonomous worker subagent. "
         "The worker runs with its own independent context window and can use "
-        "all available tools except worker itself, including a synchronous gui_task for browser or desktop work it cannot finish over HTTP or CLI. "
+        "all available tools except worker itself, including a synchronous gui_task for browser interaction or desktop GUI work. "
         "Write the prompt as a self-contained task description -- "
         "the worker has NO access to the current conversation context. "
         "Include all necessary details, file paths, and success criteria.\n"

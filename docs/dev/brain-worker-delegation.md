@@ -86,7 +86,7 @@ Brain 不直接呼叫 `gui_task`，瀏覽器、登入、桌面 UI、視覺確認
 brain --worker--> worker --gui_task (同步)--> GUIManager
 ```
 
-- Worker 先走 HTTP / CLI / 官方 API / AppleScript；被擋（反爬蟲、CAPTCHA、登入牆、JS 殼頁、需視覺確認）才呼叫 `gui_task`。規則寫在 worker system prompt，同時禁用 agent-browser 等 headless browser CLI
+- **互動分流**：凡涉及瀏覽器互動（填表、點擊網頁 UI、上傳檔案、登入態操作、確認渲染畫面），worker 直接呼叫 `gui_task`，不再先用 CLI 或 Chrome AppleScript 探測或注入 JS；僅無須互動的公開資料讀取／API 呼叫走 HTTP / CLI / 官方 API（被擋時升級 `gui_task`）。規則寫在 worker system prompt，同時禁用 agent-browser 等 headless browser CLI
 - **能力範圍**：GUI agent 只有看（焦點視窗的 AX 樹 + 截圖）與真實鍵鼠，沒有 shell、不能存檔、讀不到 worker 的檔案。準備工作（上傳檔案放好、算好要填的值、能開的頁面先開好）與事後驗證歸 worker。架構見 [gui-computer-use.md](gui-computer-use.md)
 - **intent 五欄**：目標、成功條件、要填的值（逐項）、已準備好的東西、禁止事項；不寫操作步驟。知道目標 app 時帶 `app`（英文名或 bundle id）
 - **結果**：`[GUI SUCCESS]` / `[GUI FAILED]` / `[GUI BLOCKED]` / `[GUI PAUSED]`，標頭帶 `session: <id>`。`agents.gui_manager.max_steps` 是每次呼叫的步數上限，用完或重複動作無效時回 `PAUSED`，附 situation report

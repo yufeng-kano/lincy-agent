@@ -79,14 +79,19 @@ brain --screenshot_by_subagent--> GUIWorker (worker.py，vision describe，僅�
 
 治理寫在 loop 程式裡，不靠 prompt；prompt 只負責告訴模型這些規則存在。
 
-- **一回應一工具**：一個回應只處理第一個 tool call（終止工具也一樣）；同回應其餘工具一律回 `Error: one tool per response; read the returned state before the next action`，不計步。理由：後面的呼叫是在沒看到這個動作結果的情況下選的。
+- **受治理的批次動作（Sequential Batch）**：一個回應可帶多個依序執行的 tool call（例如同畫面連續 `click` + `type_text` 填多格，最後加一個 `scroll`）。批次內所有 `index` + `state` 都對批次開始前的最新快照解析；中間動作以 `settle=False` 送出並回傳精簡 `OK (batch k/n)`，只有最後一個實際執行的動作才呼叫完整 `settle()` 取新 AX 樹與截圖。所有護欄皆在程式碼中強制執行：
+  - **批次上限**：單回應最多執行 `desktop.max_batch_actions`（預設 10；設 `1` 即退回單步），超出上限的呼叫略過。
+  - **Barrier 動作**：`scroll`、`open_app`、`drag`、`get_state` 執行完立刻結束該批次並取新狀態，排在後面的呼叫一律略過。
+  - **終止工具隔離**：`done` / `fail` / `report_problem` 排第一位時直接終止；若排在動作之後，略過終止工具並先回傳前面動作的新狀態，避免未驗證就宣告完成。
+  - **焦點與視窗守門**：批次內非最後動作送出後等 `desktop.batch_action_delay`（預設 0.12 秒），呼叫輕量 `backend.check_batch_interrupted()`（僅讀 `AXFocusedApplication` / `AXFocusedWindow` / `AXTitle` / `AXFocusedUIElement` top-level，不走樹、不截圖）。一旦偵測到焦點視窗切換、視窗標題改變或鍵盤焦點移出視窗（選單／sheet／開檔面板），立刻停在該動並 `settle()` 回傳新狀態，略過後續呼叫。
+  - **錯誤與取消**：每動之前檢查取消；批中第 `k` 動失敗立刻中止並略過後續，若前面已有動作異動畫面（`k > 1`）則附帶一次 `settle()` 最新狀態與截圖供模型復原。
 - **沒有 tool call 的回應**：直接以 `failed` 收尾，回應文字當 summary。
-- **重複偵測**：連續 `repeat_limit` 次相同 `(tool, args)`（忽略 `state` 參數），且回傳快照的 `render()` 文字與截圖粗指紋（`capture.coarse_fingerprint`：32x18、16 階灰階，游標閃爍與選單列時鐘會被抹掉）都相同 → 停止，status `paused`，並要求 situation report。只比 AX 文字會把 canvas / 無 AX 的 UI 上有效的捲動誤判為沒變。
+- **重複偵測**：連續 `repeat_limit` 次相同已執行動作序列（忽略 `state` 參數），且最終快照的 `render()` 文字與截圖粗指紋（`capture.coarse_fingerprint`：32x18、16 階灰階，游標閃爍與選單列時鐘會被抹掉）都相同 → 停止，status `paused`，並要求 situation report。只比 AX 文字會把 canvas / 無 AX 的 UI 上有效的捲動誤判為沒變。
 - **動作已送出但讀狀態失敗**：`DesktopBackend._settle` 把 `get_state` 的例外包成 `StateReadError`，manager 回給模型「動作已執行，只是讀新狀態失敗，先 get_state，不要重做」。避免把已送出的提交或打字當成失敗再做一次。
 - **loop 例外**：LLM 或 runtime 例外（非取消）以 `paused` 收尾，存下最後 state 與截圖，worker 可帶同一 session_id 續跑；不會留下 `active` 且空白的 session。
-- **步數**：`max_steps` 是**每次 `gui_task` 呼叫**的步數。用完 → status `paused` + situation report，回 `[GUI PAUSED]`。總上限由 worker prompt 管（同 session 續跑不限次，新 session 每任務合計至多 2 個，含第一個）。
+- **步數**：`max_steps` 是**每次 `gui_task` 呼叫**的 LLM 回合上限（每次非終止回應算 1 步）。用完 → status `paused` + situation report，回 `[GUI PAUSED]`。總上限由 worker prompt 管（同 session 續跑不限次，新 session 每任務合計至多 2 個，含第一個）。
 - **終止語意**：`done` → `success`；`fail` → `failed`；`report_problem` → `blocked`；取消 → `failed`。
-- **每個動作**：先做、等 `settle_seconds`、再 `get_state()`，回傳新快照。步與步之間另有 `step_delay_min` 到 `step_delay_max` 的隨機延遲。
+- **節奏**：單步或批次最後一動等 `settle_seconds` 後再 `get_state()`；回合之間另有 `step_delay_min` 到 `step_delay_max` 的隨機延遲。
 
 ### 結果格式（`gui_task`）
 
@@ -121,6 +126,8 @@ Resume（`gui_task` 帶 `session_id`）：system 之後第一則 user 內容為 
 - `max_steps`：每次 `gui_task` 呼叫的上限，不是整個任務的上限。
 - `screenshot_max_width` / `screenshot_quality`：放在 `gui_manager` 而非 `desktop`，因為 brain 的 `screenshot` 工具與 `GUIWorker` 也讀它們。
 - `desktop.repeat_limit`：至少 2。
+- `desktop.max_batch_actions`：單一回應最多連續執行的動作數（預設 10；設 `1` 退回單步模式）。
+- `desktop.batch_action_delay`：批次內相鄰動作間的短暫等待與輕量焦點檢查間隔（預設 0.12 秒）。
 - `desktop.default_input_source`：validate 階段會檢查（見下）。
 
 ## 權限與部署

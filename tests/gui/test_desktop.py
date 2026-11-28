@@ -43,6 +43,26 @@ class FakeAx:
     def maximize_window(self, window):
         self.calls.append(("maximize", window))
 
+    FocusState = desktop.ax.FocusState
+
+    def current_focus_state(self, *, text_limit=200, access=None):
+        if getattr(self, "focus_error", None) is not None:
+            raise self.focus_error
+        return self.FocusState(
+            window=self.window,
+            window_title=getattr(self, "window_title", "W"),
+            outside_focus=getattr(self, "outside_focus", ""),
+        )
+
+    def describe_focus_change(self, previous, current, *, access=None):
+        if previous.window != current.window:
+            return "focused window changed"
+        if previous.outside_focus != current.outside_focus:
+            return "focus moved outside window"
+        if previous.window_title != current.window_title:
+            return "window title changed"
+        return None
+
 
 class FakeInputSource:
     def __init__(self, current="com.apple.keylayout.ABC"):
@@ -355,3 +375,40 @@ class TestSmoke:
         monkeypatch.setattr("sys.argv", ["smoke", "--click", "1"])
         smoke.main()
         assert fakes.hid.calls == [("click", (60, 40), {"button": "left", "count": 1})]
+
+
+class TestBatchPrimitives:
+    def test_settle_false_keeps_latest_snapshot_for_subsequent_indexes(self, fakes):
+        backend = make_backend()
+        snap1 = backend.get_state()
+        assert snap1.snapshot_id == 1
+
+        res1 = backend.click(index=1, state=1, settle=False)
+        res2 = backend.type_text("A309", settle=False)
+        res3 = backend.click(index=2, state=1, settle=False)
+        assert res1 is None and res2 is None and res3 is None
+        # Only the initial get_state built a snapshot so far.
+        assert [c[0] for c in fakes.ax.calls] == ["build"]
+        assert [c[0] for c in fakes.hid.calls] == ["click", "type_text", "click"]
+
+        snap2 = backend.settle()
+        assert snap2.snapshot_id == 2
+        assert [c[0] for c in fakes.ax.calls] == ["build", "build"]
+
+    def test_check_batch_interrupted_detects_window_and_title_changes(self, fakes):
+        backend = make_backend()
+        backend.get_state()
+        assert backend.check_batch_interrupted() is None
+
+        fakes.ax.window_title = "Next Page"
+        assert backend.check_batch_interrupted() == "window title changed"
+
+        fakes.ax.window_title = "W"
+        fakes.ax.window = "window-2"
+        assert backend.check_batch_interrupted() == "focused window changed"
+
+    def test_check_batch_interrupted_fails_closed_on_ax_error(self, fakes):
+        backend = make_backend()
+        backend.get_state()
+        fakes.ax.focus_error = RuntimeError("AX failure")
+        assert backend.check_batch_interrupted() == "focus check failed"

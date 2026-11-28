@@ -258,6 +258,8 @@ class DesktopBackendConfig(StrictConfigModel):
     default_input_source: str = Field(default="com.apple.keylayout.ABC", min_length=1)
     settle_seconds: float = Field(default=0.4, ge=0.0, le=5.0)
     repeat_limit: int = Field(default=3, ge=2)
+    max_batch_actions: int = Field(default=10, ge=1, le=20)
+    batch_action_delay: float = Field(default=0.12, ge=0.0, le=2.0)
 
 
 class WorkerNotesConfig(StrictConfigModel):

@@ -2,9 +2,9 @@
 
 The manager LLM sees the focused window as an indexed AX tree with
 screen-point bboxes plus a screenshot, and acts through real mouse and
-keyboard input (DesktopBackend). Loop governance - one action per
-response, repeat detection, per-call step budget - is enforced here in
-code rather than left to the prompt.
+keyboard input (DesktopBackend). Loop governance - bounded sequential
+batches with barrier and focus-change guards, repeat detection, per-call
+step budget - is enforced here in code rather than left to the prompt.
 """
 
 from __future__ import annotations
@@ -42,13 +42,21 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _MAX_STEPS = 20
+_MAX_BATCH_ACTIONS = 10
+_BATCH_ACTION_DELAY_SECONDS = 0.12
 _WAIT_CANCEL_POLL_SECONDS = 0.1
+_BARRIER_TOOLS = frozenset({"scroll", "open_app", "drag", "get_state"})
 _STALE_STUB_SUFFIX = (
     "[stale state: screenshot removed; element indexes no longer valid; "
     "call get_state for fresh state]"
 )
-_ONE_TOOL_ERROR = (
-    "Error: one tool per response; read the returned state before the next action"
+_TERMINAL_BATCH_SKIP = (
+    "Skipped: terminal tool cannot be batched after actions; "
+    "verify the returned state first."
+)
+_PRE_TERMINAL_SKIP = (
+    "Skipped: batch stopped before terminal tool; "
+    "read the returned state before continuing."
 )
 _SITUATION_REPORT_PROMPT = (
     "{reason} No tools are available. "
@@ -324,6 +332,8 @@ class GUIManager:
         keep_full_states: int = 2,
         stale_text_max_chars: int = 2000,
         repeat_limit: int = 3,
+        max_batch_actions: int = _MAX_BATCH_ACTIONS,
+        batch_action_delay: float = _BATCH_ACTION_DELAY_SECONDS,
         cache_control: dict[str, str] | None = None,
     ):
         self.client = client
@@ -338,6 +348,8 @@ class GUIManager:
         self._keep_full_states = max(keep_full_states, 1)
         self._stale_text_max_chars = max(stale_text_max_chars, 200)
         self._repeat_limit = repeat_limit
+        self._max_batch_actions = max(max_batch_actions, 1)
+        self._batch_action_delay = max(batch_action_delay, 0.0)
         self._cache_control = cache_control
 
     def execute_task(
@@ -412,7 +424,7 @@ class GUIManager:
                 content=self._opening_content(intent, session_id, previous, snapshot),
             ))
 
-            repeat_key: tuple[str, str, str, bytes] | None = None
+            repeat_key: tuple[tuple[tuple[str, str], ...], str, bytes] | None = None
             repeat_count = 0
             step_start = time.monotonic()
             while True:
@@ -433,42 +445,27 @@ class GUIManager:
                     tool_calls=response.tool_calls,
                 ))
 
-                # Only the first call of a response is acted on: later calls
-                # (including a done/fail) were chosen without seeing the
-                # state this action produces.
-                first, *rest = response.tool_calls
-                termination = self._check_terminal(first)
+                calls = response.tool_calls
+                termination = self._check_terminal(calls[0])
                 if termination is not None:
                     self._notify_step(
-                        first, termination.summary, steps + 1,
+                        calls[0], termination.summary, steps + 1,
                         time.monotonic() - step_start,
                         time.monotonic() - task_start,
                     )
                     return finish(termination.status, termination.summary, termination.report)
 
-                text, content, new_snapshot = self._execute(first)
+                steps += 1
+                executed_calls, last_text, new_snapshot = self._execute_batch(
+                    calls=calls,
+                    messages=messages,
+                    session_id=session_id,
+                    step=steps,
+                    step_start=step_start,
+                    task_start=task_start,
+                )
                 if new_snapshot is not None:
                     snapshot = new_snapshot
-                steps += 1
-                messages.append(make_tool_result_message(
-                    tool_call_id=first.id, name=first.name, content=content,
-                ))
-                for extra in rest:
-                    messages.append(make_tool_result_message(
-                        tool_call_id=extra.id, name=extra.name, content=_ONE_TOOL_ERROR,
-                    ))
-                self._notify_step(
-                    first, text.splitlines()[0] if text else "", steps,
-                    time.monotonic() - step_start,
-                    time.monotonic() - task_start,
-                )
-                try:
-                    self.session_store.append_step(
-                        session_id,
-                        GUIStepRecord(tool=first.name, args=first.arguments, result=text),
-                    )
-                except Exception:
-                    logger.warning("Failed to record GUI step", exc_info=True)
 
                 # Compare what the model sees: the AX text and a coarse
                 # screenshot, so canvas-like UIs that change only visually
@@ -478,29 +475,39 @@ class GUIManager:
                     shot = new_snapshot.screenshot
                     fingerprint = coarse_fingerprint(shot) if shot is not None else b""
                 else:
-                    seen, fingerprint = text, b""
+                    seen, fingerprint = last_text, b""
                 # `state` names the snapshot an index was read from and
                 # changes every step, so it must not count as a different
                 # action.
-                args = {k: v for k, v in first.arguments.items() if k != "state"}
-                key = (
-                    first.name,
-                    json.dumps(args, sort_keys=True, ensure_ascii=False),
-                    seen,
-                    fingerprint,
+                executed_sig = tuple(
+                    (
+                        tc.name,
+                        json.dumps(
+                            {k: v for k, v in tc.arguments.items() if k != "state"},
+                            sort_keys=True,
+                            ensure_ascii=False,
+                        ),
+                    )
+                    for tc in executed_calls
                 )
+                key = (executed_sig, seen, fingerprint)
                 repeat_count = repeat_count + 1 if key == repeat_key else 1
                 repeat_key = key
                 if repeat_count >= self._repeat_limit:
+                    if len(executed_calls) == 1:
+                        label = f"{executed_calls[0].name} call"
+                    else:
+                        names = ", ".join(c.name for c in executed_calls)
+                        label = f"batch ({names})"
                     report = self._request_situation_report(
                         messages,
-                        f"You called {first.name} with the same arguments "
+                        f"You repeated the same {label} "
                         f"{repeat_count} times in a row and the state did not change, "
                         "so the loop was stopped.",
                     )
                     return finish(
                         "paused",
-                        f"Stopped: the same {first.name} call repeated "
+                        f"Stopped: the same {label} repeated "
                         f"{repeat_count} times without changing the state.",
                         report,
                     )
@@ -566,13 +573,187 @@ class GUIManager:
 
     # --- tool execution ---
 
-    def _execute(
-        self, tool_call: ToolCall,
+    def _execute_batch(
+        self,
+        *,
+        calls: list[ToolCall],
+        messages: list[Message],
+        session_id: str,
+        step: int,
+        step_start: float,
+        task_start: float,
+    ) -> tuple[list[ToolCall], str, Snapshot | None]:
+        """Run a governed sequential batch of tool calls from one response."""
+        executed: list[ToolCall] = []
+        last_text = ""
+        final_snapshot: Snapshot | None = None
+        total = len(calls)
+
+        for i, tc in enumerate(calls):
+            self._raise_if_cancel_requested()
+            next_call = calls[i + 1] if i + 1 < total else None
+            is_barrier = tc.name in _BARRIER_TOOLS
+            next_is_terminal = (
+                next_call is not None and self._check_terminal(next_call) is not None
+            )
+            at_batch_cap = (i + 1) >= self._max_batch_actions
+            will_continue = (
+                next_call is not None
+                and not is_barrier
+                and not next_is_terminal
+                and not at_batch_cap
+            )
+
+            ok, text, content, new_snapshot = self._execute(tc, settle=not will_continue)
+            executed.append(tc)
+
+            if not ok:
+                # Earlier actions already mutated the desktop: capture fresh state
+                # so the model sees what actually happened before recovering.
+                if i > 0 and not text.startswith("Error: the "):
+                    text, content, new_snapshot = self._attach_settled_state(
+                        tc.name, text,
+                    )
+                final_snapshot = new_snapshot
+                last_text = text
+                self._record_and_notify(
+                    tc=tc, text=text, content=content, messages=messages,
+                    session_id=session_id, step=step,
+                    step_start=step_start, task_start=task_start,
+                )
+                for skipped in calls[i + 1:]:
+                    messages.append(make_tool_result_message(
+                        tool_call_id=skipped.id,
+                        name=skipped.name,
+                        content="Skipped: earlier action failed.",
+                    ))
+                break
+
+            if will_continue:
+                self._sleep_with_cancel(self._batch_action_delay)
+                interrupt = self.backend.check_batch_interrupted()
+                if interrupt is not None:
+                    note = f"[Batch stopped after this action: {interrupt}]"
+                    text, content, new_snapshot = self._attach_settled_state(
+                        tc.name, note,
+                    )
+                    final_snapshot = new_snapshot
+                    last_text = text
+                    self._record_and_notify(
+                        tc=tc, text=text, content=content, messages=messages,
+                        session_id=session_id, step=step,
+                        step_start=step_start, task_start=task_start,
+                    )
+                    skip_msg = (
+                        f"Skipped: {interrupt} after action {i + 1}; "
+                        "read the returned state before continuing."
+                    )
+                    for skipped in calls[i + 1:]:
+                        messages.append(make_tool_result_message(
+                            tool_call_id=skipped.id,
+                            name=skipped.name,
+                            content=skip_msg,
+                        ))
+                    break
+
+                text = f"OK (batch {i + 1}/{total})"
+                last_text = text
+                self._record_and_notify(
+                    tc=tc, text=text, content=text, messages=messages,
+                    session_id=session_id, step=step,
+                    step_start=step_start, task_start=task_start,
+                )
+                continue
+
+            # Final executed action in this batch (settled).
+            final_snapshot = new_snapshot
+            last_text = text
+            self._record_and_notify(
+                tc=tc, text=text, content=content, messages=messages,
+                session_id=session_id, step=step,
+                step_start=step_start, task_start=task_start,
+            )
+            for skipped in calls[i + 1:]:
+                if is_barrier:
+                    reason = (
+                        f"Skipped: batch stopped after '{tc.name}'; "
+                        "read the returned state before continuing."
+                    )
+                elif next_is_terminal:
+                    reason = (
+                        _TERMINAL_BATCH_SKIP
+                        if self._check_terminal(skipped) is not None
+                        else _PRE_TERMINAL_SKIP
+                    )
+                else:
+                    reason = (
+                        f"Skipped: batch limit ({self._max_batch_actions}) reached; "
+                        "read the returned state before continuing."
+                    )
+                messages.append(make_tool_result_message(
+                    tool_call_id=skipped.id, name=skipped.name, content=reason,
+                ))
+            break
+
+        return executed, last_text, final_snapshot
+
+    def _attach_settled_state(
+        self, action_name: str, prefix: str,
     ) -> tuple[str, str | list[ContentPart], Snapshot | None]:
-        """Run one action; return (full text, tool content, new snapshot)."""
+        """Settle after a mid-batch stop/error and prepend prefix to the state."""
+        try:
+            snap = self.backend.settle()
+        except StateReadError as e:
+            text = (
+                f"{prefix}\nError: earlier actions WERE performed, but reading the "
+                f"new state failed ({e}). Do not repeat the actions; call get_state first."
+            )
+            return text, text, None
+        except Exception as e:
+            logger.warning("GUI settle after %s failed: %s", action_name, e)
+            text = f"{prefix}\nError: reading fresh state failed ({e})."
+            return text, text, None
+        text = f"{prefix}\n{_state_text(snap)}"
+        content: list[ContentPart] = [ContentPart(type="text", text=text)]
+        if snap.screenshot is not None:
+            content.append(snap.screenshot)
+        return text, content, snap
+
+    def _record_and_notify(
+        self,
+        *,
+        tc: ToolCall,
+        text: str,
+        content: str | list[ContentPart],
+        messages: list[Message],
+        session_id: str,
+        step: int,
+        step_start: float,
+        task_start: float,
+    ) -> None:
+        messages.append(make_tool_result_message(
+            tool_call_id=tc.id, name=tc.name, content=content,
+        ))
+        self._notify_step(
+            tc, text.splitlines()[0] if text else "", step,
+            time.monotonic() - step_start,
+            time.monotonic() - task_start,
+        )
+        try:
+            self.session_store.append_step(
+                session_id,
+                GUIStepRecord(tool=tc.name, args=tc.arguments, result=text),
+            )
+        except Exception:
+            logger.warning("Failed to record GUI step", exc_info=True)
+
+    def _execute(
+        self, tool_call: ToolCall, *, settle: bool = True,
+    ) -> tuple[bool, str, str | list[ContentPart], Snapshot | None]:
+        """Run one action; return (ok, full text, tool content, new snapshot)."""
         args = tool_call.arguments
         try:
-            snapshot = self._run_action(tool_call.name, args)
+            snapshot = self._run_action(tool_call.name, args, settle=settle)
         except _GUICommandCancelled:
             raise
         except StaleIndexError as e:
@@ -580,32 +761,37 @@ class GUIManager:
                 f"Error: {e}. Nothing was clicked. Use an index and state number "
                 "from the most recent state."
             )
-            return text, text, None
+            return False, text, text, None
         except StateReadError as e:
             text = (
                 f"Error: the {tool_call.name} action WAS performed, but reading the "
                 f"new state failed ({e}). Do not repeat the action; call get_state first."
             )
-            return text, text, None
+            return False, text, text, None
         except KeyError as e:
             text = f"Error: missing required argument {e.args[0]!r}"
-            return text, text, None
+            return False, text, text, None
         except Exception as e:
             logger.warning("GUI tool %s failed: %s", tool_call.name, e)
             text = f"Error: {e}"
-            return text, text, None
+            return False, text, text, None
+        if snapshot is None:
+            return True, "", "", None
         text = _state_text(snapshot)
         content = [ContentPart(type="text", text=text)]
         if snapshot.screenshot is not None:
             content.append(snapshot.screenshot)
-        return text, content, snapshot
+        return True, text, content, snapshot
 
-    def _run_action(self, name: str, args: dict[str, Any]) -> Snapshot:
+    def _run_action(
+        self, name: str, args: dict[str, Any], *, settle: bool = True,
+    ) -> Snapshot | None:
         backend = self.backend
+        extra = {} if settle else {"settle": False}
         if name == "get_state":
             return backend.get_state()
         if name == "open_app":
-            return backend.open_app(str(args["name"]))
+            return backend.open_app(str(args["name"]), **extra)
         if name == "click":
             return backend.click(
                 index=_opt_int(args.get("index")),
@@ -614,10 +800,12 @@ class GUIManager:
                 y=_opt_int(args.get("y")),
                 button=args.get("button") or "left",
                 count=int(args.get("count") or 1),
+                **extra,
             )
         if name == "drag":
             return backend.drag(
                 int(args["x1"]), int(args["y1"]), int(args["x2"]), int(args["y2"]),
+                **extra,
             )
         if name == "scroll":
             return backend.scroll(
@@ -627,13 +815,14 @@ class GUIManager:
                 y=_opt_int(args.get("y")),
                 direction=args["direction"],
                 amount=int(args.get("amount") or 3),
+                **extra,
             )
         if name == "type_text":
-            return backend.type_text(str(args["text"]))
+            return backend.type_text(str(args["text"]), **extra)
         if name == "press_key":
-            return backend.press_key(str(args["key"]))
+            return backend.press_key(str(args["key"]), **extra)
         if name == "set_input_source":
-            return backend.set_input_source(str(args["source_id"]))
+            return backend.set_input_source(str(args["source_id"]), **extra)
         raise ValueError(f"unknown tool: {name}")
 
     def _check_terminal(self, tool_call: ToolCall) -> _LoopTermination | None:

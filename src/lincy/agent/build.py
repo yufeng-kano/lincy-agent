@@ -635,6 +635,8 @@ def build_agent(inputs: BuildInputs) -> BuiltAgent:
                 keep_full_states=desktop.keep_full_states,
                 stale_text_max_chars=desktop.stale_text_max_chars,
                 repeat_limit=desktop.repeat_limit,
+                max_batch_actions=desktop.max_batch_actions,
+                batch_action_delay=desktop.batch_action_delay,
                 cache_control=_subagent_cache_control(gm_config),
             )
 

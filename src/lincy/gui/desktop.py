@@ -48,6 +48,7 @@ class DesktopBackend:
         self._next_snapshot_id = 1
         self._latest: Snapshot | None = None
         self._window = None
+        self._focus_state: ax.FocusState | None = None
 
     def get_state(self) -> Snapshot:
         snapshot, self._window = ax.build_snapshot(
@@ -65,12 +66,18 @@ class DesktopBackend:
         if shot.width:
             snapshot.screenshot_scale = round(shot.width / self._screen_size()[0], 3)
         self._latest = snapshot
+        self._focus_state = ax.FocusState(
+            window=self._window,
+            window_title=snapshot.window_title,
+            outside_focus=snapshot.outside_focus,
+        )
         return snapshot
 
     def prepare(self, app: str | None) -> Snapshot:
         """Task start: bring the target app forward, maximize it, reset input source."""
         # A new task should not report a window change against the last task.
         self._window = None
+        self._focus_state = None
         if app:
             self._activate(app)
         else:
@@ -81,43 +88,62 @@ class DesktopBackend:
             input_source.select_input_source(self.default_input_source)
         return self._settle()
 
-    def open_app(self, name: str) -> Snapshot:
-        self._activate(name)
+    def settle(self) -> Snapshot:
+        """Wait for the UI to settle and capture a fresh snapshot."""
         return self._settle()
+
+    def check_batch_interrupted(self) -> str | None:
+        """Return a reason string if focus/window changed since the last snapshot."""
+        if self._focus_state is None:
+            return None
+        try:
+            current = ax.current_focus_state(text_limit=self._text_limit)
+            return ax.describe_focus_change(self._focus_state, current)
+        except Exception:
+            # Fail closed: stop the batch and let settle() capture the real state.
+            return "focus check failed"
+
+    def open_app(self, name: str, *, settle: bool = True) -> Snapshot | None:
+        self._activate(name)
+        return self._settle() if settle else None
 
     def click(
         self, *, index: int | None = None, state: int | None = None,
         x: int | None = None, y: int | None = None,
         button: str = "left", count: int = 1,
-    ) -> Snapshot:
+        settle: bool = True,
+    ) -> Snapshot | None:
         px, py = self._point(index, state, x, y)
         hid.click(px, py, button=button, count=count)
-        return self._settle()
+        return self._settle() if settle else None
 
-    def drag(self, x1: int, y1: int, x2: int, y2: int) -> Snapshot:
+    def drag(
+        self, x1: int, y1: int, x2: int, y2: int, *, settle: bool = True,
+    ) -> Snapshot | None:
         hid.drag(x1, y1, x2, y2)
-        return self._settle()
+        return self._settle() if settle else None
 
     def scroll(
         self, *, index: int | None = None, state: int | None = None,
         x: int | None = None, y: int | None = None,
         direction: str = "down", amount: int = 3,
-    ) -> Snapshot:
+        settle: bool = True,
+    ) -> Snapshot | None:
         px, py = self._point(index, state, x, y)
         hid.scroll(px, py, direction, amount)
-        return self._settle()
+        return self._settle() if settle else None
 
-    def type_text(self, text: str) -> Snapshot:
+    def type_text(self, text: str, *, settle: bool = True) -> Snapshot | None:
         hid.type_text(text)
-        return self._settle()
+        return self._settle() if settle else None
 
-    def press_key(self, key: str) -> Snapshot:
+    def press_key(self, key: str, *, settle: bool = True) -> Snapshot | None:
         hid.press_key(key)
-        return self._settle()
+        return self._settle() if settle else None
 
-    def set_input_source(self, source_id: str) -> Snapshot:
+    def set_input_source(self, source_id: str, *, settle: bool = True) -> Snapshot | None:
         input_source.select_input_source(source_id)
-        return self._settle()
+        return self._settle() if settle else None
 
     def _settle(self) -> Snapshot:
         time.sleep(self._settle_seconds)

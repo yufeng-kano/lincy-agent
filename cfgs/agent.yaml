@@ -357,8 +357,10 @@ agents:
       max_tree_nodes: 800 # 單份狀態的 AX 節點上限，超過標示 truncated
       text_limit: 200 # 每個元素 label/value 的字元上限
       default_input_source: com.apple.keylayout.ABC # 任務開始切換的輸入法
-      settle_seconds: 0.4 # 每個動作後等待畫面穩定再取狀態（秒）
-      repeat_limit: 3 # 連續相同動作且狀態不變達此次數即停止，回 [GUI PAUSED]
+      settle_seconds: 0.4 # 每個動作（或批次最後一動）後等待畫面穩定再取狀態（秒）
+      repeat_limit: 3 # 連續相同動作（或批次）且狀態不變達此次數即停止，回 [GUI PAUSED]
+      max_batch_actions: 10 # 單一回應最多連續執行的 GUI 動作數（設 1 退回單步）
+      batch_action_delay: 0.12 # 批次內相鄰動作間的短暫等待與焦點檢查間隔（秒）
     cache:
       enabled: true
       ttl: "1h"

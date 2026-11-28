@@ -1,6 +1,6 @@
 """Tests for gui/ax.py: tree filtering and rendering over a fake AX layer."""
 
-from lincy.gui.ax import build_snapshot
+from lincy.gui.ax import FocusState, build_snapshot, current_focus_state, describe_focus_change
 
 
 class Node:
@@ -329,3 +329,48 @@ class TestRootSelection:
         snapshot, _ = snap(FakeAccess(window, focused=button))
         assert snapshot.outside_focus == ""
         assert [e.label for e in snapshot.elements] == ["A"]
+
+
+class TestFocusState:
+    def test_unchanged_window_and_title_returns_none(self):
+        window = Node("AXWindow", title="Form")
+        access = FakeAccess(window)
+        prev = current_focus_state(access=access)
+        cur = current_focus_state(access=access)
+        assert describe_focus_change(prev, cur, access=access) is None
+
+    def test_window_switch_detected(self):
+        w1 = Node("AXWindow", title="Form")
+        w2 = Node("AXWindow", title="Dialog")
+        access1 = FakeAccess(w1)
+        access2 = FakeAccess(w2)
+        prev = current_focus_state(access=access1)
+        cur = current_focus_state(access=access2)
+        assert describe_focus_change(prev, cur, access=access2) == "focused window changed"
+
+    def test_window_title_change_detected(self):
+        window = Node("AXWindow", title="Form")
+        access = FakeAccess(window)
+        prev = current_focus_state(access=access)
+        window.attrs["AXTitle"] = "Submitted"
+        cur = current_focus_state(access=access)
+        assert describe_focus_change(prev, cur, access=access) == "window title changed"
+
+    def test_outside_focus_appearance_detected(self):
+        window = Node("AXWindow", title="Form")
+        access = FakeAccess(window)
+        prev = current_focus_state(access=access)
+        panel_field = Node("AXTextField", desc="Go to", pid=200, AXFocused=True)
+        panel = Node("AXWindow", title="Open", pid=200, children=[panel_field])
+        panel_app = Node("AXApplication", frame=None, pid=200, children=[panel])
+        panel.attrs["AXParent"] = panel_app
+        access_open = FakeAccess(window, focused=panel_field)
+        cur = current_focus_state(access=access_open)
+        assert describe_focus_change(prev, cur, access=access_open) == "focus moved outside window"
+
+    def test_none_to_window_detected(self):
+        window = Node("AXWindow", title="Open")
+        access = FakeAccess(window)
+        prev = FocusState(window=None, window_title="", outside_focus="")
+        cur = current_focus_state(access=access)
+        assert describe_focus_change(prev, cur, access=access) == "focused window changed"

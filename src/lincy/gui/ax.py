@@ -7,6 +7,7 @@ merged into one text line, links keep their own index, and long lists only
 expose visible rows with a "showing X-Y of N items" note.
 """
 
+from dataclasses import dataclass
 import re
 from typing import Any
 
@@ -444,21 +445,26 @@ class _TreeBuilder:
         return images[:4]
 
 
-def build_snapshot(
-    *,
-    snapshot_id: int,
-    max_tree_nodes: int,
-    text_limit: int,
-    input_source: str,
-    previous_window: Any = None,
-    access: Any = None,
-) -> tuple[Snapshot, Any]:
-    """Snapshot the focused window; return it with the window AX element.
+@dataclass(frozen=True)
+class FocusState:
+    """Lightweight focus identity used to guard between batched GUI actions."""
 
-    The window element is returned separately because pydantic cannot hold
-    it; the caller passes it back as previous_window to detect switches.
-    """
-    access = access or AXAccess()
+    window: Any
+    window_title: str
+    outside_focus: str
+
+
+def _clean_text(value: Any, text_limit: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.replace("\r", "").replace("\n", "\\n").strip()
+    if len(text) > text_limit:
+        return text[:text_limit] + "..."
+    return text
+
+
+def _resolve_focus_context(access: Any) -> tuple[int, Any, Any]:
+    """Return (pid, focused_window, outside_top) without walking the AX tree."""
     system = access.system_wide()
     focused_app = access.attrs(system, ["AXFocusedApplication"]).get("AXFocusedApplication")
     window = None
@@ -475,9 +481,6 @@ def build_snapshot(
             window = app_attrs.get("AXFocusedWindow")
             if window is None and app_attrs.get("AXWindows"):
                 window = app_attrs["AXWindows"][0]
-    if pid:
-        access.enable_accessibility(access.application(pid))
-    app_name, bundle_id = access.app_info(pid) if pid else ("", "")
 
     # Find the top-level element (direct child of an application) holding
     # keyboard focus. If it is not the window, it is a menu or a panel of
@@ -498,17 +501,72 @@ def build_snapshot(
             top = node
             break
         node = parent
+    return pid, window, top
+
+
+def _format_outside_focus(access: Any, top: Any, text_limit: int, attrs: dict[str, Any] | None = None) -> str:
+    ta = attrs if attrs is not None else access.attrs(top, ["AXRole", "AXTitle"])
+    top_role = ta.get("AXRole") or "AXUnknown"
+    top_name, top_bundle = access.app_info(access.pid(top))
+    title = _clean_text(ta.get("AXTitle"), text_limit)
+    return f'{top_role[2:].lower()} "{_quote(title)}" of {top_name} ({top_bundle})'
+
+
+def current_focus_state(*, text_limit: int = 200, access: Any = None) -> FocusState:
+    """Read current focused window, title, and outside-window focus without tree walk."""
+    access = access or AXAccess()
+    _, window, top = _resolve_focus_context(access)
+    window_title = ""
+    if window is not None:
+        window_title = _clean_text(access.attrs(window, ["AXTitle"]).get("AXTitle"), text_limit)
+    outside_focus = _format_outside_focus(access, top, text_limit) if top is not None else ""
+    return FocusState(window=window, window_title=window_title, outside_focus=outside_focus)
+
+
+def describe_focus_change(
+    previous: FocusState,
+    current: FocusState,
+    *,
+    access: Any = None,
+) -> str | None:
+    """Return a short reason if window, title, or outside-window focus changed."""
+    access = access or AXAccess()
+    if (previous.window is None) != (current.window is None):
+        return "focused window changed"
+    if previous.window is not None and not access.same(previous.window, current.window):
+        return "focused window changed"
+    if previous.outside_focus != current.outside_focus:
+        return "focus moved outside window"
+    if previous.window_title != current.window_title:
+        return "window title changed"
+    return None
+
+
+def build_snapshot(
+    *,
+    snapshot_id: int,
+    max_tree_nodes: int,
+    text_limit: int,
+    input_source: str,
+    previous_window: Any = None,
+    access: Any = None,
+) -> tuple[Snapshot, Any]:
+    """Snapshot the focused window; return it with the window AX element.
+
+    The window element is returned separately because pydantic cannot hold
+    it; the caller passes it back as previous_window to detect switches.
+    """
+    access = access or AXAccess()
+    pid, window, top = _resolve_focus_context(access)
+    if pid:
+        access.enable_accessibility(access.application(pid))
+    app_name, bundle_id = access.app_info(pid) if pid else ("", "")
 
     builder = _TreeBuilder(access, max_tree_nodes, text_limit)
     outside_focus = ""
     if top is not None:
         ta = builder.attrs(top)
-        top_role = ta.get("AXRole") or "AXUnknown"
-        top_name, top_bundle = access.app_info(access.pid(top))
-        outside_focus = (
-            f'{top_role[2:].lower()} "{_quote(builder.clean(ta.get("AXTitle")))}" '
-            f"of {top_name} ({top_bundle})"
-        )
+        outside_focus = _format_outside_focus(access, top, text_limit, attrs=ta)
         builder.seen.add(top)
         builder.walk_children(top, 0, 0)
         if not builder.elements:
