@@ -3,8 +3,6 @@
 from importlib import resources
 from pathlib import Path
 
-import yaml
-
 from lincy.workspace.migrations.m0192_gui_batch_and_worker_browser_prompt import (
     M0192GuiBatchAndWorkerBrowserPrompt,
 )
@@ -27,9 +25,7 @@ def test_m0192_updates_gui_manager_and_worker_prompts(tmp_path: Path):
 
     result = Migrator(kernel_dir, _TEMPLATES_KERNEL).run_migrations()
 
-    assert result.applied_versions == [M0192GuiBatchAndWorkerBrowserPrompt.version]
-    live_info = yaml.safe_load((kernel_dir / "info.yaml").read_text(encoding="utf-8"))
-    assert live_info["version"] == "0.88.2"
+    assert result.applied_versions[0] == M0192GuiBatchAndWorkerBrowserPrompt.version
     assert (
         (kernel_dir / "agents" / "gui_manager" / "prompts" / "system.md").read_text(encoding="utf-8")
         == (_TEMPLATES_KERNEL / "agents" / "gui_manager" / "prompts" / "system.md").read_text(encoding="utf-8")

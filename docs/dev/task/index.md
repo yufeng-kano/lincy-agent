@@ -8,6 +8,7 @@
 |------|------|------|
 | [gui-native-input-backend.md](gui-native-input-backend.md) | GUI 原生輸入後端的真機回歸 | 進行中（待真機回歸） |
 | [memory-import.md](memory-import.md) | 匯入 ChatGPT / Claude / LINE 對話歷史 | 草稿 |
+| [mail-awareness-pipeline.md](mail-awareness-pipeline.md) | 郵件流程改版：brain 掌握事情，worker 分類與整理 | 進行中（待影子試跑） |
 
 ## 流程
 
