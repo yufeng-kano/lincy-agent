@@ -24,6 +24,16 @@ _SENSITIVE_URL_PARAM_RE = re.compile(
     re.IGNORECASE,
 )
 _GOOGLE_API_KEY_RE = re.compile(r"AIza[0-9A-Za-z_-]{20,}")
+# Stop reasons that mean the output is not what the model meant to produce:
+# cut off by the output cap or the context window, or declined by a safety
+# layer. Anthropic names first, then the OpenAI-compatible equivalents.
+_ABNORMAL_FINISH_REASONS = frozenset({
+    "max_tokens",
+    "refusal",
+    "model_context_window_exceeded",
+    "length",
+    "content_filter",
+})
 logger = logging.getLogger(__name__)
 
 
@@ -120,6 +130,16 @@ def _debug_print_responder_output(
             read_pct,
             cache_write,
         )
+
+    if response.finish_reason in _ABNORMAL_FINISH_REASONS:
+        # These arrive as a normal HTTP 200; without this the turn just ends
+        # (or runs a cut-off tool call) with nothing pointing at the cause.
+        message = (
+            f"{label} response ended abnormally: finish_reason={response.finish_reason}, "
+            f"tool_calls={len(response.tool_calls)}, completion_tokens={response.completion_tokens}"
+        )
+        logger.warning(message)
+        console.print_warning(message)
 
     if not console.debug:
         return

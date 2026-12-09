@@ -70,6 +70,7 @@ provider config 類別都在 `src/lincy/core/provider_schema.py`，client 在 `s
 | Tools | `{name, description, input_schema: {type, properties, required}}`，**非** OpenAI function calling | 官方文件 | 同上 | 高 | 否 |
 | Vision image source | `base64` 和 `url` 兩種 source type | 官方範例 | [Messages Examples](https://platform.claude.com/docs/en/api/messages-examples)，Vision 段落 Option 1 + Option 2 | 高 | 否 |
 | Vision media types | `image/jpeg`, `image/png`, `image/gif`, `image/webp` | 官方文件 | [Messages API](https://platform.claude.com/docs/en/api/messages) | 高 | 否 |
+| `stop_reason` | 每個回應都有：`end_turn`、`tool_use`、`stop_sequence`、`pause_turn`、`max_tokens`、`refusal`、`model_context_window_exceeded`。後三者是 HTTP 200 的正常回應，不是錯誤：輸出被 `max_tokens` 或 context window 截斷，或被安全分類器拒絕 | 官方文件 | [Stop reasons](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons) | 高 | `model_context_window_exceeded` 為 Claude 4.5 起 |
 | **Extended thinking（手動）** | `thinking: {"type": "enabled", "budget_tokens": N}`，budget_tokens >= 1024 | 官方文件 | [Extended Thinking](https://platform.claude.com/docs/en/build-with-claude/extended-thinking) | 高 | 是 |
 | **Adaptive thinking** | `thinking: {"type": "adaptive"}` | 官方文件 | [Adaptive Thinking](https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking) | 高 | 是（Opus 4.6、Sonnet 4.6 起） |
 | **Effort 參數** | `output_config: {"effort": "low"\|"medium"\|"high"\|"max"}`，**獨立於 thinking**，影響所有 token；Sonnet 5 / Opus 5 另支援 `xhigh` | 官方文件 | [Effort](https://platform.claude.com/docs/en/build-with-claude/effort) | 高 | 是 |
@@ -87,6 +88,7 @@ Kano Proxy（`/anthropic` surface）的 client 繼承 `AnthropicClient`，以下
 
 | 項目 | 規則 | 程式碼位置 | 備註 |
 |------|------|-----------|------|
+| Stop reason | `stop_reason` 原樣放進 `LLMResponse.finish_reason`，adapter 不改寫、不重試。brain 的 responder 與 memory sync 遇到 `max_tokens`、`refusal`、`model_context_window_exceeded`（以及 OpenAI-compatible 的 `length`、`content_filter`）時發 warning | `src/lincy/llm/providers/anthropic_messages.py` 的 `parse_response` + `src/lincy/agent/run_helpers.py` | 只記錄與警告，沒有續寫或換模型的策略 |
 | Thinking payload | YAML 直接用 Anthropic `thinking` 物件：`type=adaptive\|enabled\|disabled`；`enabled` 可選 `budget_tokens`（最低 1024） | `AnthropicConfig` + `src/lincy/llm/providers/anthropic_messages.py` | 遵循 Messages API native shape，沒有 `provider_overrides` |
 | Effort payload | YAML 直接用 `output_config.effort`，原樣 passthrough | 同上 | `low/medium/high/xhigh/max` |
 | Effort beta header | request 有 `output_config.effort` 時送 `anthropic-beta: effort-2025-11-24` | `src/lincy/llm/providers/anthropic.py` | |

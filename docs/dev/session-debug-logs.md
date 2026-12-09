@@ -35,6 +35,15 @@ brain session 目錄（`<agent_os_dir>/session/brain/<session_id>/`）下的診�
 - `requests.jsonl` 沒有這些欄位：request 在呼叫前就落地，當下還不知道誰會接手。
 - retry / failover 發生在 client wrapper 內部時，只保留最外層的 request/response 或 error，不逐次展開每個底層 attempt。
 
+## 結束原因
+
+`responses.jsonl` 的 `response.finish_reason` 與 `events.jsonl` 的 `llm_response.finish_reason` 記 provider 回報的結束原因。Anthropic / Kano Proxy 是 `stop_reason` 原值，OpenAI-compatible 是 `finish_reason`，Ollama 是 `done_reason`。
+
+- 正常值：`end_turn`、`tool_use`（OpenAI-compatible 為 `stop`、`tool_calls`）。
+- 異常值：`max_tokens`、`refusal`、`model_context_window_exceeded`、`length`、`content_filter`。這些都是 HTTP 200，不會進 `llm_error`。
+- brain 的 responder 與 memory sync 收到異常值時寫一筆 warning（host log 與 UI warning event，內容為 `<label> response ended abnormally: finish_reason=...`）。runtime 不續寫也不重試，turn 照原本的 tool loop 規則往下走。
+- 查某段時間有沒有被截斷或拒絕：對 `responses.jsonl` 篩 `response.finish_reason`。2026-12-10 之前的 Anthropic / Kano Proxy 紀錄這個欄位一律是 `null`（當時沒有帶出來），不代表正常結束。
+
 ## Plain chat 的 usage
 
 `chat()` 只回傳文字，debug wrapper 從回傳值拿不到 token 數與上游名稱。做法與 failover 實際服務者相同：

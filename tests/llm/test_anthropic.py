@@ -355,6 +355,15 @@ def test_chat_with_tools_parses_usage_and_cache_tokens(monkeypatch):
     assert result.cache_write_tokens == 64
 
 
+def test_chat_with_tools_carries_stop_reason_as_finish_reason(monkeypatch):
+    payload = {"content": [{"type": "text", "text": "ok"}], "stop_reason": "refusal"}
+    _patch_httpx_client(monkeypatch, payload, [])
+
+    result = _make_client().chat_with_tools([Message(role="user", content="hi")], [])
+
+    assert result.finish_reason == "refusal"
+
+
 def _thinking_client() -> AnthropicClient:
     config = AnthropicConfig(
         provider="anthropic",
