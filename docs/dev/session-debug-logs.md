@@ -42,7 +42,7 @@ brain session 目錄（`<agent_os_dir>/session/brain/<session_id>/`）下的診�
 - 正常值：`end_turn`、`tool_use`（OpenAI-compatible 為 `stop`、`tool_calls`）。
 - 異常值：`max_tokens`、`refusal`、`model_context_window_exceeded`、`length`、`content_filter`。這些都是 HTTP 200，不會進 `llm_error`。
 - brain 的 responder 與 memory sync 收到異常值時寫一筆 warning（host log 與 UI warning event，內容為 `<label> response ended abnormally: finish_reason=...`）。runtime 不續寫也不重試，turn 照原本的 tool loop 規則往下走。
-- 查某段時間有沒有被截斷或拒絕：對 `responses.jsonl` 篩 `response.finish_reason`。2026-12-10 之前的 Anthropic / Kano Proxy 紀錄這個欄位一律是 `null`（當時沒有帶出來），不代表正常結束。
+- 查某段時間有沒有被截斷或拒絕：對 `responses.jsonl` 篩 `response.finish_reason`。這項變更部署前寫下的 Anthropic / Kano Proxy 紀錄，這個欄位一律是 `null`（當時沒有帶出來），不代表正常結束。Kano Proxy 的 `/anthropic` surface 前接 Gemini 時，gateway 會把 Gemini 的 `finishReason` 轉成 `tool_use`、`max_tokens`、`refusal`、`end_turn`。
 
 ## Plain chat 的 usage
 
