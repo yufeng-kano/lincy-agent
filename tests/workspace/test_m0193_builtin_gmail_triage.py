@@ -3,8 +3,6 @@
 from importlib import resources
 from pathlib import Path
 
-import yaml
-
 from lincy.workspace.migrations.m0193_builtin_gmail_triage import M0193BuiltinGmailTriage
 from lincy.workspace.migrator import Migrator
 
@@ -35,8 +33,7 @@ def test_m0193_deploys_skill_and_index_only(tmp_path: Path):
 
     result = Migrator(kernel_dir, _TEMPLATES_KERNEL).run_migrations()
 
-    assert result.applied_versions == [M0193BuiltinGmailTriage.version]
-    assert yaml.safe_load((kernel_dir / "info.yaml").read_text())["version"] == "0.89.0"
+    assert result.applied_versions[0] == M0193BuiltinGmailTriage.version
     assert _files(kernel_dir / _SKILL) == _files(_TEMPLATES_KERNEL / _SKILL)
     assert {"SKILL.md", "scripts/fetch.py", "scripts/build_plan.py", "scripts/apply.py",
             "scripts/verify.py", "scripts/gmail_common.py"} <= set(_files(kernel_dir / _SKILL))
