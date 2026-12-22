@@ -70,11 +70,12 @@ brain 只知道載入 context 的東西，沒載入的記憶等於不存在。�
 `AgentCore.start_recall_prefetch()` 在 daemon thread 上開跑，回傳 `RecallPrefetch`（`src/lincy/agent/recall_prefetch.py`）；`AgentCore._add_turn_user_entry()` → `_prefetch_recall()` 等它的結果。
 
 1. 只對 `user_message` 回合、`recall.prefetch` 開啟、訊息長度 ≥ `prefetch_min_chars` 才跑
-2. Discord DM 在 debounce 期間就開跑：每收到一則訊息，或 buffer 內的訊息被編輯，`DiscordAdapter._restart_dm_recall()` 取消前一次，用 buffer 目前的全文重跑。flush 時 handle 掛在 `InboundMessage.recall_prefetch` 上進 queue，回合只等還沒跑完的部分
-3. 其他來源（cli、Gmail、Discord 被 tag 與啟動補抓）沒有 handle，由 `_prefetch_recall()` 在回合開始時開跑
-4. 呼叫 `recall_agent.recall(...)`：`context_tail` 取開跑當下 `format_context_tail()` 的最近對話，`exclude_paths=self._loaded_context_paths()`，工具上限與 deadline 用 prefetch 版本。deadline 到了之後只准作答，所以預抓最長約 20 秒加最後一輪作答時間
-5. 結果（含空字串）存進 `turn_metadata["recall_prefetch"]`：overflow retry 直接重用，不再搜一次。例外只記 warning，回合照常進行
-6. `build_turn_overlay_metadata(recall=...)` 把 `[Recall]` 放在 `[Agent Notes]` 之後、common ground 之前。overlay 凍結在該回合的 user entry 上，符合 prompt cache 規則（見 [token-only-context-policy.md](token-only-context-policy.md)）
+2. Discord DM 在 debounce 期間就開跑：每收到一則訊息，或 buffer 內的訊息被編輯，`DiscordAdapter._restart_dm_recall()` 取消前一次，用 buffer 目前的全文重跑。離線期間漏接、由 `_backfill_missed_messages()` 補回的 DM 整批只跑一次。flush 時 handle 掛在 `InboundMessage.recall_prefetch` 上進 queue，回合只等還沒跑完的部分
+3. 開跑後有別的回合先跑過（對話長度和 `RecallPrefetch.conversation_length` 不同）時結果作廢，由 `_prefetch_recall()` 在回合開始時重跑，因為那個回合可能改過記憶檔
+4. 其他來源（cli、Gmail、Discord 被 tag 與啟動補抓）沒有 handle，由 `_prefetch_recall()` 在回合開始時開跑
+5. 呼叫 `recall_agent.recall(...)`：`context_tail` 取開跑當下 `format_context_tail()` 的最近對話，`exclude_paths=self._loaded_context_paths()`，工具上限與 deadline 用 prefetch 版本。deadline 到了之後只准作答，所以預抓最長約 20 秒加最後一輪作答時間
+6. 結果（含空字串）存進 `turn_metadata["recall_prefetch"]`：overflow retry 直接重用，不再搜一次。例外只記 warning，回合照常進行
+7. `build_turn_overlay_metadata(recall=...)` 把 `[Recall]` 放在 `[Agent Notes]` 之後、common ground 之前。overlay 凍結在該回合的 user entry 上，符合 prompt cache 規則（見 [token-only-context-policy.md](token-only-context-policy.md)）
 
 - handle 只在記憶體，queue 檔不寫。重啟後從磁碟載回的訊息、失敗後重排的 turn，都在回合開始時重跑一次
 - preempt 併入進行中 turn 的訊息沒有 overlay，也就沒有 `[Recall]`，已經開跑的結果不使用；brain 需要時自己呼叫 `recall`

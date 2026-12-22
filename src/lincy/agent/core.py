@@ -452,7 +452,8 @@ class AgentCore:
                 max_tool_calls=recall_cfg.prefetch_max_tool_calls,
                 deadline_seconds=recall_cfg.prefetch_deadline_seconds,
                 cancelled=cancelled,
-            )
+            ),
+            conversation_length=len(self.conversation),
         )
 
     def _prefetch_recall(
@@ -467,10 +468,10 @@ class AgentCore:
     ) -> str | None:
         """Return the recall for a user-message turn, waiting for it if needed.
 
-        Uses the run the adapter started when there is one, otherwise starts
-        one now. The result is cached on the turn metadata (even when empty) so
-        the overflow retry renders the same [Recall] block instead of searching
-        again.
+        Uses the run the adapter started when no other turn ran since,
+        otherwise starts one now. The result is cached on the turn metadata
+        (even when empty) so the overflow retry renders the same [Recall] block
+        instead of searching again.
         """
         if turn_metadata is None:
             return None
@@ -478,6 +479,10 @@ class AgentCore:
         if isinstance(cached, str):
             return cached or None
         started = time.monotonic()
+        if recall_prefetch is not None and recall_prefetch.conversation_length != len(self.conversation):
+            # The other turn may have edited the memory files this run searched.
+            recall_prefetch.cancel()
+            recall_prefetch = None
         prefetch = recall_prefetch or self.start_recall_prefetch(
             user_input, channel=channel, sender=sender, metadata=turn_metadata,
         )

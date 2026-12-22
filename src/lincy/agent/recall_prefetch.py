@@ -14,7 +14,12 @@ class RecallPrefetch:
     exit, which would hold up a restart for a search nobody will read.
     """
 
-    def __init__(self, run: Callable[[threading.Event], str | None]) -> None:
+    def __init__(
+        self, run: Callable[[threading.Event], str | None], *, conversation_length: int,
+    ) -> None:
+        # Entries in the conversation when the run started; a different length
+        # at turn start means another turn ran in between.
+        self.conversation_length = conversation_length
         self._cancelled = threading.Event()
         self._future: Future[str | None] = Future()
         threading.Thread(

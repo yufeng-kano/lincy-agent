@@ -572,7 +572,7 @@ class DiscordAdapter:
 
     # -- Discord event handlers --------------------------------------
 
-    async def _handle_message(self, message: Any) -> None:
+    async def _handle_message(self, message: Any, *, start_recall: bool = True) -> None:
         # A tag's context fetch and the startup backfill can reach a message
         # whose own handler is still awaiting downloads; handle each id once.
         msg_id = str(getattr(message, "id", ""))
@@ -580,11 +580,11 @@ class DiscordAdapter:
             return
         self._handling_ids.add(msg_id)
         try:
-            await self._ingest_message(message)
+            await self._ingest_message(message, start_recall=start_recall)
         finally:
             self._handling_ids.discard(msg_id)
 
-    async def _ingest_message(self, message: Any) -> None:
+    async def _ingest_message(self, message: Any, *, start_recall: bool) -> None:
         if self._agent is None:
             return
         author = getattr(message, "author", None)
@@ -658,7 +658,8 @@ class DiscordAdapter:
         if is_dm:
             self._buffer_dm(channel_id, snapshot, seq)
             self._reset_timer(f"dm:{channel_id}", self._flush_dm_buffer, channel_id)
-            self._restart_dm_recall(channel_id)
+            if start_recall:
+                self._restart_dm_recall(channel_id)
             return
 
         # Guild immediate review on mention
@@ -1697,7 +1698,10 @@ class DiscordAdapter:
                                 continue
                         except (ValueError, TypeError):
                             pass
-                    await self._handle_message(msg)
+                    await self._handle_message(msg, start_recall=False)
+                # One recall for the whole backlog instead of one per message.
+                if channel_id in self._dm_buffers:
+                    self._restart_dm_recall(channel_id)
             except Exception:
                 logger.debug(
                     "Discord backfill failed: ch=%s", channel_id,

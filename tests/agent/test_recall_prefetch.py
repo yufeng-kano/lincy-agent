@@ -126,6 +126,27 @@ def test_turn_uses_the_recall_started_before_it(tmp_path: Path):
     assert metadata[RECALL_PREFETCH_METADATA_KEY] == agent.result
 
 
+def test_recall_is_searched_again_when_another_turn_ran_since(tmp_path: Path):
+    agent = _FakeRecallAgent(result="- the appointment is on Monday")
+    core = _make_core(tmp_path, agent)
+
+    early = core.start_recall_prefetch(
+        "when is it again", channel="discord", sender="tester", metadata={"is_dm": True},
+    )
+    early.result()
+    core.conversation.add("user", "move the appointment", channel="gmail", sender="clinic")
+    core.conversation.add("assistant", "moved it to Friday")
+    agent.result = "- the appointment is on Friday"
+    prepared = core._prepare_turn_attempt(
+        "when is it again", channel="discord", sender="tester", timestamp=None,
+        turn_metadata={}, recall_prefetch=early,
+    )
+
+    assert len(agent.calls) == 2
+    assert "moved it to Friday" in agent.calls[1]["context_tail"]
+    assert "[Recall]\n- the appointment is on Friday" in _last_user_text(prepared.messages)
+
+
 def test_retry_reuses_cached_prefetch_instead_of_searching_again(tmp_path: Path):
     agent = _FakeRecallAgent()
     core = _make_core(tmp_path, agent)

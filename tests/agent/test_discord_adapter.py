@@ -639,6 +639,32 @@ class TestDiscordAdapterIngest:
         creates = [e for e in history.read_events("123") if e["event_type"] == "message_create"]
         assert [e["message_id"] for e in creates] == ["100", "200"]
 
+    async def test_backfilled_dms_share_one_recall(self, tmp_path):
+        adapter, _, _ = _make_adapter(tmp_path)
+        agent = adapter._agent = _FakeAgent()
+        adapter._loop = asyncio.get_running_loop()
+        adapter._self_user_id = "999"
+        channel = _FakeInboundChannel(1, "dm", None)
+        author = _FakeUser(id=1, name="alice", display_name="Alice")
+        await adapter._handle_message(
+            _FakeMessage(message_id=10, channel=channel, author=author, content="before the outage"),
+        )
+        adapter._flush_dm_buffer("1")
+        agent.recalls.clear()
+
+        async def history_fn(*, after, limit):
+            for message_id, content in ((11, "one"), (12, "two"), (13, "three")):
+                yield _FakeMessage(message_id=message_id, channel=channel, author=author, content=content)
+
+        channel.history = history_fn
+        adapter._client = SimpleNamespace(get_channel=lambda cid: channel if cid == 1 else None)
+
+        await adapter._backfill_missed_messages()
+        adapter._flush_dm_buffer("1")
+
+        assert [r.user_input for r in agent.recalls] == ["[Message]\none\n[Message]\ntwo\n[Message]\nthree"]
+        assert agent.enqueued[-1].recall_prefetch is agent.recalls[0]
+
     async def test_backfill_skips_stored_messages_behind_an_old_cursor(self, tmp_path):
         # cursors.json written by older code can point behind stored messages.
         _, _, history = _make_adapter(tmp_path)
