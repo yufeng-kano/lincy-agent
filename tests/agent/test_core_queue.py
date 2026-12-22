@@ -374,6 +374,17 @@ class TestProcessInboundLifecycle:
         cli_adapter.on_turn_start.assert_called_once_with("gmail")
         gmail_adapter.on_turn_start.assert_called_once_with("gmail")
 
+    def test_running_recall_is_handed_to_the_turn(self, tmp_path):
+        core, q = self._make_core(tmp_path)
+        msg = InboundMessage(
+            channel="discord", content="hi", priority=1, sender="x", recall_prefetch=MagicMock(),
+        )
+        q.put(msg)
+
+        core._process_inbound(*q.get())
+
+        assert core.run_turn.call_args.kwargs["recall_prefetch"] is msg.recall_prefetch
+
     def test_on_turn_complete_called_on_all_adapters(self, tmp_path):
         core, q = self._make_core(tmp_path)
         cli_adapter = MagicMock()

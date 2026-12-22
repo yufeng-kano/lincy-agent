@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from ..timezone_utils import now as tz_now
+from .recall_prefetch import RecallPrefetch
 
 
 @dataclass
@@ -18,6 +19,9 @@ class InboundMessage:
     metadata: dict[str, Any] = field(default_factory=dict)
     timestamp: datetime = field(default_factory=tz_now)
     not_before: datetime | None = None  # time lock; None = immediate
+    # Recall the adapter started while it held the message back. The queue file
+    # leaves it out, so a message recovered from disk gets a fresh one.
+    recall_prefetch: RecallPrefetch | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass

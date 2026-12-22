@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -306,6 +307,15 @@ def test_recall_agent_stops_at_tool_call_limit_and_finalizes(tmp_path: Path):
     assert all("health.md" in m.content for m in tool_results)
     assert final_request[-1].role == "user"
     assert "Tool call limit reached" in final_request[-1].content
+
+
+def test_cancelled_recall_stops_before_the_next_round(tmp_path: Path):
+    client = _ScriptedClient("- [2026-11-05 14:44][session/x] fact")
+    cancelled = threading.Event()
+    cancelled.set()
+
+    assert _agent(tmp_path, client).recall("question", cancelled=cancelled) is None
+    assert len(client.calls) == 1
 
 
 def test_recall_agent_caches_up_to_the_latest_tool_result(tmp_path: Path):
