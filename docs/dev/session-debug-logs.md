@@ -85,3 +85,5 @@ brain session 目錄（`<agent_os_dir>/session/brain/<session_id>/`）下的診�
 audio 與 vision 子代理的 client 沒有包 debug wrapper，不寫這些檔案。
 
 一個 turn 內的 tool loop、memory sync side-channel 都落在同一個 session 目錄，共用同一個 turn id。maintenance 的 worker 派工不屬於任何使用者 turn，但沿用同一個 session sink，一樣可用 `client_label` 在 `requests.jsonl` / `responses.jsonl` 過濾。
+
+Discord DM 的 `recall` 預抓在它的 turn 開始前就送出 request（見 [memory-recall.md](memory-recall.md)）。turn 開始前送出的那幾筆，`turn_id` 是當時進行中的 turn，沒有就是 `null`。dashboard 的每日成本照算，單輪與 session 成本只加總有 `turn_id` 的 response。

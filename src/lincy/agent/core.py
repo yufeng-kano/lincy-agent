@@ -61,6 +61,7 @@ from .compaction import ContextCompactionResult, ContextCompactor
 from .requeue import RequeuePolicy, TurnFailureCategory, classify_turn_failure, should_requeue_failed_turn
 from .token_telemetry import LatestTokenStatus, TokenTelemetry, TurnTokenUsage
 from .queue import PersistentPriorityQueue, QueueItem
+from .recall_prefetch import RecallPrefetch
 from .responder import _CommonGroundTurnDebug, _build_common_ground_text, _run_responder
 from ..tools.builtin.recall import format_context_tail
 from .turn_overlay import RECALL_PREFETCH_METADATA_KEY, build_turn_overlay_metadata
@@ -362,6 +363,7 @@ class AgentCore:
         timestamp: datetime | None,
         turn_metadata: dict[str, object] | None,
         debug: bool,
+        recall_prefetch: RecallPrefetch | None,
     ) -> None:
         """Append the turn's user entry with its per-turn overlay stored on it.
 
@@ -390,6 +392,7 @@ class AgentCore:
             sender=sender,
             turn_metadata=turn_metadata,
             debug=debug,
+            recall_prefetch=recall_prefetch,
         )
         # Timing blocks read the entry's metadata and timestamp; build them
         # from an identical provisional entry because add() persists at once.
@@ -415,6 +418,44 @@ class AgentCore:
             metadata={**(turn_metadata or {}), **overlay_metadata} or None,
         )
 
+    def start_recall_prefetch(
+        self,
+        user_input: str,
+        *,
+        channel: str,
+        sender: str | None,
+        metadata: dict[str, object] | None,
+    ) -> RecallPrefetch | None:
+        """Start the recall for a user message on its own thread (thread-safe).
+
+        An adapter calls this while it still holds the message back, so the
+        search overlaps that wait instead of following it. Returns None when
+        this message gets no prefetch; internal turns never do.
+        """
+        recall_agent = getattr(self, "recall_agent", None)
+        if recall_agent is None:
+            return None
+        if _classify_inbound_kind(channel=channel, metadata=metadata) != "user_message":
+            return None
+        recall_cfg = recall_agent.config
+        if not recall_cfg.prefetch:
+            return None
+        if len(user_input.strip()) < recall_cfg.prefetch_min_chars:
+            return None
+        return RecallPrefetch(
+            lambda cancelled: recall_agent.recall(
+                user_input,
+                sender=sender,
+                channel=channel,
+                context_tail=format_context_tail(self.conversation.get_messages()),
+                exclude_paths=self._loaded_context_paths(),
+                max_tool_calls=recall_cfg.prefetch_max_tool_calls,
+                deadline_seconds=recall_cfg.prefetch_deadline_seconds,
+                cancelled=cancelled,
+            ),
+            conversation_length=len(self.conversation),
+        )
+
     def _prefetch_recall(
         self,
         user_input: str,
@@ -423,47 +464,41 @@ class AgentCore:
         sender: str | None,
         turn_metadata: dict[str, object] | None,
         debug: bool,
+        recall_prefetch: RecallPrefetch | None,
     ) -> str | None:
-        """Run the recall sub-agent once for a user-message turn.
+        """Return the recall for a user-message turn, waiting for it if needed.
 
-        The result is cached on the turn metadata (even when empty) so the
-        overflow retry renders the same [Recall] block instead of searching
-        again. Internal turns never prefetch.
+        Uses the run the adapter started when no other turn ran since,
+        otherwise starts one now. The result is cached on the turn metadata
+        (even when empty) so the overflow retry renders the same [Recall] block
+        instead of searching again.
         """
-        recall_agent = getattr(self, "recall_agent", None)
-        if recall_agent is None or turn_metadata is None:
+        if turn_metadata is None:
             return None
         cached = turn_metadata.get(RECALL_PREFETCH_METADATA_KEY)
         if isinstance(cached, str):
             return cached or None
-        if _classify_inbound_kind(channel=channel, metadata=turn_metadata) != "user_message":
-            return None
-        recall_cfg = recall_agent.config
-        if not recall_cfg.prefetch:
-            return None
-        if len(user_input.strip()) < recall_cfg.prefetch_min_chars:
-            return None
-
         started = time.monotonic()
+        if recall_prefetch is not None and recall_prefetch.conversation_length != len(self.conversation):
+            # The other turn may have edited the memory files this run searched.
+            recall_prefetch.cancel()
+            recall_prefetch = None
+        prefetch = recall_prefetch or self.start_recall_prefetch(
+            user_input, channel=channel, sender=sender, metadata=turn_metadata,
+        )
+        if prefetch is None:
+            return None
         try:
-            result = recall_agent.recall(
-                user_input,
-                sender=sender,
-                channel=channel,
-                context_tail=format_context_tail(self.conversation.get_messages()),
-                exclude_paths=self._loaded_context_paths(),
-                max_tool_calls=recall_cfg.prefetch_max_tool_calls,
-                deadline_seconds=recall_cfg.prefetch_deadline_seconds,
-            )
+            result = prefetch.result()
         except Exception as exc:
             logger.warning("Recall prefetch failed: %s", exc)
             result = None
         turn_metadata[RECALL_PREFETCH_METADATA_KEY] = result or ""
         if debug:
-            elapsed_ms = int((time.monotonic() - started) * 1000)
+            waited_ms = int((time.monotonic() - started) * 1000)
             self.console.print_debug(
                 "recall-prefetch",
-                f"elapsed_ms={elapsed_ms} chars={len(result or '')}",
+                f"waited_ms={waited_ms} chars={len(result or '')}",
             )
         return result
 
@@ -476,6 +511,7 @@ class AgentCore:
         timestamp: datetime | None,
         turn_metadata: dict[str, object] | None,
         retry: bool = False,
+        recall_prefetch: RecallPrefetch | None = None,
     ) -> _PreparedTurn:
         """Append the user input and prepare one responder attempt.
 
@@ -494,6 +530,7 @@ class AgentCore:
             timestamp=timestamp,
             turn_metadata=turn_metadata,
             debug=debug and not retry,
+            recall_prefetch=recall_prefetch,
         )
         messages = self.builder.build(self.conversation)
         if not retry:
@@ -1039,6 +1076,7 @@ class AgentCore:
         sender: str | None = None,
         timestamp: datetime | None = None,
         turn_metadata: dict[str, object] | None = None,
+        recall_prefetch: RecallPrefetch | None = None,
     ) -> TurnRunStatus:
         """Process one user turn.
 
@@ -1057,6 +1095,7 @@ class AgentCore:
                 direct-call path is used with channel display sections.
             channel: Channel name for display (direct-call path only).
             sender: Sender name for display (direct-call path only).
+            recall_prefetch: Recall already running for this message, if any.
         Returns:
             Turn completion status for queue-level ack / requeue decisions.
         """
@@ -1114,6 +1153,7 @@ class AgentCore:
                 sender=sender,
                 timestamp=timestamp,
                 turn_metadata=effective_turn_metadata,
+                recall_prefetch=recall_prefetch,
             )
             final_content = self._execute_turn_attempt(
                 prepared=prepared,
@@ -1782,6 +1822,7 @@ class AgentCore:
                 sender=msg.sender,
                 timestamp=msg.timestamp,
                 turn_metadata=turn_metadata,
+                recall_prefetch=msg.recall_prefetch,
             )
         finally:
             proactive_yield = getattr(self, "_last_proactive_yield", None)

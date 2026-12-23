@@ -22,10 +22,16 @@ from lincy.core.schema import DiscordChannelConfig
 class _FakeAgent:
     def __init__(self):
         self.enqueued = []
+        self.recalls = []
         self.turn_context = None
 
     def enqueue(self, msg):
         self.enqueued.append(msg)
+
+    def start_recall_prefetch(self, user_input, *, channel, sender, metadata):
+        recall = MagicMock(user_input=user_input, channel=channel, sender=sender, metadata=metadata)
+        self.recalls.append(recall)
+        return recall
 
 
 @dataclass
@@ -190,6 +196,36 @@ class TestDiscordAdapterIngest:
         assert inbound.metadata["source"] == "guild_mention_review"
         assert "[Message]" in inbound.content
         assert "@agent help" in inbound.content
+        assert adapter._agent.recalls == []
+
+    async def test_dm_recall_runs_during_the_debounce_and_follows_the_buffer(self, tmp_path):
+        adapter, _, _ = _make_adapter(tmp_path)
+        agent = adapter._agent = _FakeAgent()
+        adapter._loop = asyncio.get_running_loop()
+        adapter._self_user_id = "999"
+        ch = _FakeInboundChannel(1, "dm", None)
+        author = _FakeUser(id=1, name="alice", display_name="Alice")
+
+        def message(message_id, content):
+            return _FakeMessage(message_id=message_id, channel=ch, author=author, content=content)
+
+        await adapter._handle_message(message(10, "did I eat"))
+        assert agent.enqueued == []
+        assert agent.recalls[0].user_input == "[Message]\ndid I eat"
+        assert (agent.recalls[0].channel, agent.recalls[0].sender) == ("discord", "Alice")
+
+        await adapter._handle_message(message(11, "yesterday"))
+        await adapter._handle_message_edit(message(11, "on Monday"))
+        assert [r.user_input for r in agent.recalls[1:]] == [
+            "[Message]\ndid I eat\n[Message]\nyesterday",
+            "[Message]\ndid I eat\n[Message]\non Monday",
+        ]
+        assert [r.cancel.called for r in agent.recalls] == [True, True, False]
+
+        adapter._flush_dm_buffer("1")
+        inbound = agent.enqueued[0]
+        assert inbound.recall_prefetch is agent.recalls[2]
+        assert inbound.content == agent.recalls[2].user_input
 
     async def test_hard_allowlist_blocks_unlisted_channel(self, tmp_path):
         adapter, _, history = _make_adapter(
@@ -602,6 +638,32 @@ class TestDiscordAdapterIngest:
 
         creates = [e for e in history.read_events("123") if e["event_type"] == "message_create"]
         assert [e["message_id"] for e in creates] == ["100", "200"]
+
+    async def test_backfilled_dms_share_one_recall(self, tmp_path):
+        adapter, _, _ = _make_adapter(tmp_path)
+        agent = adapter._agent = _FakeAgent()
+        adapter._loop = asyncio.get_running_loop()
+        adapter._self_user_id = "999"
+        channel = _FakeInboundChannel(1, "dm", None)
+        author = _FakeUser(id=1, name="alice", display_name="Alice")
+        await adapter._handle_message(
+            _FakeMessage(message_id=10, channel=channel, author=author, content="before the outage"),
+        )
+        adapter._flush_dm_buffer("1")
+        agent.recalls.clear()
+
+        async def history_fn(*, after, limit):
+            for message_id, content in ((11, "one"), (12, "two"), (13, "three")):
+                yield _FakeMessage(message_id=message_id, channel=channel, author=author, content=content)
+
+        channel.history = history_fn
+        adapter._client = SimpleNamespace(get_channel=lambda cid: channel if cid == 1 else None)
+
+        await adapter._backfill_missed_messages()
+        adapter._flush_dm_buffer("1")
+
+        assert [r.user_input for r in agent.recalls] == ["[Message]\none\n[Message]\ntwo\n[Message]\nthree"]
+        assert agent.enqueued[-1].recall_prefetch is agent.recalls[0]
 
     async def test_backfill_skips_stored_messages_behind_an_old_cursor(self, tmp_path):
         # cursors.json written by older code can point behind stored messages.

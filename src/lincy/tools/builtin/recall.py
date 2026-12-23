@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 import time
 from datetime import datetime, timezone
 from collections.abc import Callable, Iterable
@@ -709,6 +710,7 @@ class RecallAgent:
         exclude_paths: Iterable[str] = (),
         max_tool_calls: int | None = None,
         deadline_seconds: float | None = None,
+        cancelled: threading.Event | None = None,
     ) -> str | None:
         """Return sourced facts for *question*, or None when nothing was found.
 
@@ -723,6 +725,7 @@ class RecallAgent:
             exclude_paths=exclude_paths,
             max_tool_calls=max_tool_calls,
             deadline_seconds=deadline_seconds,
+            cancelled=cancelled,
         )
         text = run.text.strip()
         if not text or _NONE_PATTERN.fullmatch(text):
@@ -739,11 +742,13 @@ class RecallAgent:
         exclude_paths: Iterable[str] = (),
         max_tool_calls: int | None = None,
         deadline_seconds: float | None = None,
+        cancelled: threading.Event | None = None,
     ) -> RecallRun:
         """Run the capped tool loop and return the model's final text.
 
         ``deadline_seconds`` bounds the wall-clock time spent on search
-        rounds; once it has passed, the next round is the answer.
+        rounds; once it has passed, the next round is the answer. Setting
+        ``cancelled`` ends the run without an answer before its next round.
         """
         limit = max_tool_calls or self.config.max_tool_calls
         deadline = time.monotonic() + deadline_seconds if deadline_seconds else None
@@ -760,9 +765,17 @@ class RecallAgent:
                 ),
                 limit=limit,
                 deadline=deadline,
+                cancelled=cancelled,
             )
 
-    def _run_loop(self, request: str, *, limit: int, deadline: float | None) -> RecallRun:
+    def _run_loop(
+        self,
+        request: str,
+        *,
+        limit: int,
+        deadline: float | None,
+        cancelled: threading.Event | None,
+    ) -> RecallRun:
         messages = [
             Message(role="system", content=self.system_prompt, cache_control=self._cache_control),
             Message(role="user", content=request),
@@ -784,6 +797,8 @@ class RecallAgent:
         timed_out = False
         response = ask()
         while response.tool_calls:
+            if cancelled is not None and cancelled.is_set():
+                return RecallRun(text="", tool_calls=calls_used, hit_limit=False)
             # Replay reasoning like the brain's side channels do: signed
             # thinking blocks must travel with the tool calls they produced.
             messages.append(Message(

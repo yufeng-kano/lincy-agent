@@ -17,6 +17,7 @@ import httpx
 
 from ..contact_map import ContactMap
 from ..discord_history import DiscordHistoryStore
+from ..recall_prefetch import RecallPrefetch
 from ..schema import InboundMessage, OutboundMessage
 from ...tools.builtin.audio import AUDIO_MIME_TYPES
 from .formatting import format_attachment_lines
@@ -159,6 +160,8 @@ class _DebounceBuffer:
     latest_seq: int | None = None
     last_message_monotonic: float | None = None
     last_typing_monotonic: float | None = None
+    # DM only: recall for the messages buffered so far.
+    recall_prefetch: RecallPrefetch | None = None
 
 
 class DiscordAdapter:
@@ -569,7 +572,7 @@ class DiscordAdapter:
 
     # -- Discord event handlers --------------------------------------
 
-    async def _handle_message(self, message: Any) -> None:
+    async def _handle_message(self, message: Any, *, start_recall: bool = True) -> None:
         # A tag's context fetch and the startup backfill can reach a message
         # whose own handler is still awaiting downloads; handle each id once.
         msg_id = str(getattr(message, "id", ""))
@@ -577,11 +580,11 @@ class DiscordAdapter:
             return
         self._handling_ids.add(msg_id)
         try:
-            await self._ingest_message(message)
+            await self._ingest_message(message, start_recall=start_recall)
         finally:
             self._handling_ids.discard(msg_id)
 
-    async def _ingest_message(self, message: Any) -> None:
+    async def _ingest_message(self, message: Any, *, start_recall: bool) -> None:
         if self._agent is None:
             return
         author = getattr(message, "author", None)
@@ -655,6 +658,8 @@ class DiscordAdapter:
         if is_dm:
             self._buffer_dm(channel_id, snapshot, seq)
             self._reset_timer(f"dm:{channel_id}", self._flush_dm_buffer, channel_id)
+            if start_recall:
+                self._restart_dm_recall(channel_id)
             return
 
         # Guild immediate review on mention
@@ -1214,6 +1219,24 @@ class DiscordAdapter:
         buf.last_message_monotonic = now
         buf.latest_seq = max(buf.latest_seq or 0, seq)
 
+    def _restart_dm_recall(self, channel_id: str) -> None:
+        """Start the recall for the buffered text while the debounce runs.
+
+        The turn needs the recall for exactly the text that gets flushed, so
+        every buffer change replaces the run started for the previous text.
+        """
+        assert self._agent is not None
+        buf = self._dm_buffers[channel_id]
+        if buf.recall_prefetch is not None:
+            buf.recall_prefetch.cancel()
+        draft = self._build_dm_inbound(channel_id, buf)
+        buf.recall_prefetch = self._agent.start_recall_prefetch(
+            draft.content,
+            channel=draft.channel,
+            sender=draft.sender,
+            metadata=draft.metadata,
+        )
+
     def _buffer_mention(self, channel_id: str, seq: int, snapshot: dict[str, Any]) -> None:
         assert self._loop is not None
         buf = self._mention_buffers.get(channel_id)
@@ -1231,6 +1254,8 @@ class DiscordAdapter:
             for i, item in enumerate(buf.messages):
                 if item.get("message_id") == snapshot.get("message_id"):
                     buf.messages[i] = snapshot
+                    if table is self._dm_buffers:
+                        self._restart_dm_recall(channel_id)
             buf.latest_seq = max(int(buf.latest_seq or 0), seq)
 
     def _reset_timer(self, key: str, cb: Any, channel_id: str) -> None:
@@ -1295,6 +1320,13 @@ class DiscordAdapter:
         buf = self._dm_buffers.pop(channel_id, None)
         if buf is None or not buf.messages or self._agent is None:
             return
+        inbound = self._build_dm_inbound(channel_id, buf)
+        inbound.recall_prefetch = buf.recall_prefetch
+        self._agent.enqueue(inbound)
+        if buf.latest_seq is not None:
+            self._history.mark_reviewed(channel_id, seq=buf.latest_seq)
+
+    def _build_dm_inbound(self, channel_id: str, buf: _DebounceBuffer) -> InboundMessage:
         msgs = sorted(buf.messages, key=lambda m: m.get("message_time") or "")
         last = msgs[-1]
         sender_name = self._contact_map.resolve("discord", last["author_id"]) or last["author_display_name"]
@@ -1319,7 +1351,7 @@ class DiscordAdapter:
             "is_dm": True,
             "source": "dm_immediate",
         }
-        inbound = InboundMessage(
+        return InboundMessage(
             channel="discord",
             content=content or "[Empty Discord DM message]",
             priority=self.priority,
@@ -1327,9 +1359,6 @@ class DiscordAdapter:
             metadata=metadata,
             timestamp=_parse_iso(last["message_time"]) or tz_now(),
         )
-        self._agent.enqueue(inbound)
-        if buf.latest_seq is not None:
-            self._history.mark_reviewed(channel_id, seq=buf.latest_seq)
 
     def _flush_mention_review(self, channel_id: str) -> None:
         self._timers.pop(f"mention:{channel_id}", None)
@@ -1669,7 +1698,10 @@ class DiscordAdapter:
                                 continue
                         except (ValueError, TypeError):
                             pass
-                    await self._handle_message(msg)
+                    await self._handle_message(msg, start_recall=False)
+                # One recall for the whole backlog instead of one per message.
+                if channel_id in self._dm_buffers:
+                    self._restart_dm_recall(channel_id)
             except Exception:
                 logger.debug(
                     "Discord backfill failed: ch=%s", channel_id,

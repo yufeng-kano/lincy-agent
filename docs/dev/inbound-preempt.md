@@ -38,7 +38,7 @@ brain prompt（`workspace/templates/kernel/agents/brain/prompts/system.md` 的�
 ## 與各 channel 的關係
 
 - cli：`ConsoleAdapter.submit()` 在 turn 進行中也直接把訊息放進 queue，由進行中的 turn 併入。只有 `mark_ready()` 之前回 `AgentBusy("Agent is still starting.")`。
-- Discord：訊息過完 debounce 進 queue 之前，brain 看不到它，preempt 以進入 queue 為準。DM debounce 見 `channels.discord.dm_debounce_seconds` 與 `dm_typing_quiet_seconds`。
+- Discord：訊息過完 debounce 進 queue 之前，brain 看不到它，preempt 以進入 queue 為準。DM debounce 見 `channels.discord.dm_debounce_seconds` 與 `dm_typing_quiet_seconds`。DM 的 recall 在 debounce 期間就開跑，訊息被併入進行中的 turn 時結果不使用（見 [memory-recall.md](memory-recall.md)）。
 
 ## Worker 的對應能力
 

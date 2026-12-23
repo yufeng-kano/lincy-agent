@@ -2,6 +2,7 @@
 
 import json
 from datetime import datetime, timezone
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -144,6 +145,18 @@ class TestRecovery:
         assert q.pending_count() == 1
         got, _ = q.get()
         assert got.content == "crashed"
+
+    def test_running_recall_reaches_the_turn_but_not_the_disk(self, tmp_path):
+        qdir = tmp_path / "q"
+        msg = _make_msg()
+        msg.recall_prefetch = MagicMock()
+        q = PersistentPriorityQueue(qdir)
+        q.put(msg)
+        assert q.get()[0].recall_prefetch is msg.recall_prefetch
+
+        restarted = PersistentPriorityQueue(qdir)
+        restarted.recover()
+        assert restarted.get()[0].recall_prefetch is None
 
     def test_discard_channels(self, tmp_path):
         """CLI messages are discarded on startup, others kept."""

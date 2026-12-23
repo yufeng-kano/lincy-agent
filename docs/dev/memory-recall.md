@@ -54,7 +54,7 @@ brain 只知道載入 context 的東西，沒載入的記憶等於不存在。�
 
 | 元件 | 位置 | 說明 |
 |------|------|------|
-| `RecallAgent` | `src/lincy/tools/builtin/recall.py` | `recall(question, sender, channel, context_tail, exclude_paths, max_tool_calls, deadline_seconds) -> str \| None`。request 寫 `Asked by: <sender> via <channel>`，第一人稱的問題指這個人。私有 `ToolRegistry` + 自己的 capped tool loop。達上限後多出的呼叫回「limit reached」，再送一次 finalization prompt 拿最終文字；超過 `deadline_seconds` 改送「Time budget reached」要模型直接作答（`RecallRun.timed_out`）。assistant 回合連同 `reasoning_content` / `reasoning_details` / `served_by` 一起重放。`NONE` 或空字串回 None；結果截到 `max_result_chars` |
+| `RecallAgent` | `src/lincy/tools/builtin/recall.py` | `recall(question, sender, channel, context_tail, exclude_paths, max_tool_calls, deadline_seconds, cancelled) -> str \| None`。request 寫 `Asked by: <sender> via <channel>`，第一人稱的問題指這個人。私有 `ToolRegistry` + 自己的 capped tool loop。達上限後多出的呼叫回「limit reached」，再送一次 finalization prompt 拿最終文字；超過 `deadline_seconds` 改送「Time budget reached」要模型直接作答（`RecallRun.timed_out`）；`cancelled` 被設定時，下一輪往返前直接結束。assistant 回合連同 `reasoning_content` / `reasoning_details` / `served_by` 一起重放。`NONE` 或空字串回 None；結果截到 `max_result_chars` |
 | 私有工具 `grep` | 同上 | 不分大小寫 regex。`.md` 回 `path:line: text` 加前後文；`.jsonl` 逐行 parse `SessionEntry`，以 `render_transcript_entry()` 渲染成 `[YYYY-MM-DD (Ddd) HH:MM channel/sender role] 文字`，regex 只跑在渲染後的整行上，所以 pattern 可以同時限定日期、sender 與內文。長行以第一個命中為中心節錄到 300 字；`count_only` 回每檔命中數；總輸出 6000 字、最多 200 筆。`path_glob` 支援 `{a,b}` 大括號（最多 32 個展開）。結果順序：live 檔（`people/`、`agent/`）先、`archive/temp-memory/` 新到舊、其他 archive 新到舊、session 新到舊，截斷時先留現行事實 |
 | 字面詞預篩 | `_grep_transcript()` | pattern 只是 `\|` 串接的字面詞時，先對原始 JSON 行做小寫子字串篩選，命中才 parse。條件與例外寫在程式註解；契約是渲染器只在原文外加時間戳、分隔符與固定標記（`render_transcript_entry()` docstring，有測試守著），所以預篩結果與全量解析相同 |
 | 私有工具 `list_dir` / `read_file` | 同上 | `read_file` 對 `.jsonl` 逐條渲染帶行號，`limit=1` 回該筆完整內容（上限 12000 字），多筆時每筆截 1200 字 |
@@ -67,14 +67,18 @@ brain 只知道載入 context 的東西，沒載入的記憶等於不存在。�
 
 ### 預抓與 `[Recall]`
 
-`AgentCore._add_turn_user_entry()` → `_prefetch_recall()`：
+`AgentCore.start_recall_prefetch()` 在 daemon thread 上開跑，回傳 `RecallPrefetch`（`src/lincy/agent/recall_prefetch.py`）；`AgentCore._add_turn_user_entry()` → `_prefetch_recall()` 等它的結果。
 
 1. 只對 `user_message` 回合、`recall.prefetch` 開啟、訊息長度 ≥ `prefetch_min_chars` 才跑
-2. 呼叫 `recall_agent.recall(...)`：`context_tail` 取 `format_context_tail()` 的最近對話，`exclude_paths=self._loaded_context_paths()`，工具上限與 deadline 用 prefetch 版本。deadline 到了之後只准作答，所以預抓最長約 20 秒加最後一輪作答時間
-3. 結果（含空字串）存進 `turn_metadata["recall_prefetch"]`：overflow retry 直接重用，不再搜一次。例外只記 warning，回合照常進行
-4. `build_turn_overlay_metadata(recall=...)` 把 `[Recall]` 放在 `[Agent Notes]` 之後、common ground 之前。overlay 凍結在該回合的 user entry 上，符合 prompt cache 規則（見 [token-only-context-policy.md](token-only-context-policy.md)）
+2. Discord DM 在 debounce 期間就開跑：每收到一則訊息，或 buffer 內的訊息被編輯，`DiscordAdapter._restart_dm_recall()` 取消前一次，用 buffer 目前的全文重跑。離線期間漏接、由 `_backfill_missed_messages()` 補回的 DM 整批只跑一次。flush 時 handle 掛在 `InboundMessage.recall_prefetch` 上進 queue，回合只等還沒跑完的部分
+3. 開跑後有別的回合先跑過（對話長度和 `RecallPrefetch.conversation_length` 不同）時結果作廢，由 `_prefetch_recall()` 在回合開始時重跑，因為那個回合可能改過記憶檔
+4. 其他來源（cli、Gmail、Discord 被 tag 與啟動補抓）沒有 handle，由 `_prefetch_recall()` 在回合開始時開跑
+5. 呼叫 `recall_agent.recall(...)`：`context_tail` 取開跑當下 `format_context_tail()` 的最近對話，`exclude_paths=self._loaded_context_paths()`，工具上限與 deadline 用 prefetch 版本。deadline 到了之後只准作答，所以預抓最長約 20 秒加最後一輪作答時間
+6. 結果（含空字串）存進 `turn_metadata["recall_prefetch"]`：overflow retry 直接重用，不再搜一次。例外只記 warning，回合照常進行
+7. `build_turn_overlay_metadata(recall=...)` 把 `[Recall]` 放在 `[Agent Notes]` 之後、common ground 之前。overlay 凍結在該回合的 user entry 上，符合 prompt cache 規則（見 [token-only-context-policy.md](token-only-context-policy.md)）
 
-preempt 併入進行中 turn 的訊息沒有 overlay，也就沒有預抓；brain 需要時自己呼叫 `recall`。
+- handle 只在記憶體，queue 檔不寫。重啟後從磁碟載回的訊息、失敗後重排的 turn，都在回合開始時重跑一次
+- preempt 併入進行中 turn 的訊息沒有 overlay，也就沒有 `[Recall]`，已經開跑的結果不使用；brain 需要時自己呼叫 `recall`
 
 ### `recall` 工具
 
@@ -108,6 +112,8 @@ group `lincy` 的 group model `recall-agent`，profile 走 `/g/lincy/anthropic`�
 
 ## 取捨與限制
 
-- 每則用戶訊息多一次 Haiku 子代理呼叫，平均約 10 秒，疊在 brain 本身的回應時間上；`prefetch_deadline_seconds` 是上限。可調：`prefetch_max_tool_calls`（降到 4 約省 2 到 4 秒、漏題會增加）、`output_config.effort: low`（省約 1.5 秒、12 題少中 1 題）、關 `recall.prefetch` 退回純工具
+- 每則用戶訊息多一次 Haiku 子代理呼叫，平均約 13 秒，`prefetch_deadline_seconds` 是上限。Discord DM 有 `dm_debounce_seconds` 可以重疊，其他來源整段疊在 brain 的回應時間上
+- 連發訊息時每則都重跑，被取消的那次最多跑完手上那一輪
+- 可調：`prefetch_max_tool_calls`（降到 4 約省 2 到 4 秒、漏題會增加）、`output_config.effort: low`（省約 1.5 秒、12 題少中 1 題）、關 `recall.prefetch` 退回純工具
 - `[Recall]` 是子代理的搜尋結果，可信度中等；prompt 要求 brain 對關鍵事實先用 `recall` 或 `read_file` 確認
 - grep 是 Python regex 掃檔。正式機（4 核 Skylake VM）全量掃 139 個 transcript（173 MB）字面詞預篩後約 2 秒，當月約 0.3 秒；本機快 5 倍。日期 glob 已覆蓋 `find` 的用途，不引入 ripgrep
