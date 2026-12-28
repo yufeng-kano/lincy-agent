@@ -542,7 +542,9 @@ class SessionDebugStore:
         if not path.exists():
             return None
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            # Not splitlines(): it also breaks on U+2028 inside message text,
+            # and one broken line discards the whole cache.
+            lines = path.read_text(encoding="utf-8").split("\n")
             if not lines:
                 return None
             header = json.loads(lines[0])

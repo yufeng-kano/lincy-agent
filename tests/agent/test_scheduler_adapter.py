@@ -96,6 +96,22 @@ class TestMakeHeartbeatMessage:
         assert msg.metadata["recurring"] is True
         assert msg.metadata["recur_spec"] == "1h-2h"
 
+    def test_on_time_heartbeat_is_not_stale(self):
+        from lincy.timezone_utils import now as tz_now
+        from lincy.turn_timing import build_turn_timing_metadata
+
+        nb = tz_now() + timedelta(minutes=45)
+        msg = make_heartbeat_message(not_before=nb)
+        meta = build_turn_timing_metadata(
+            channel=msg.channel,
+            metadata=msg.metadata,
+            event_timestamp=msg.timestamp,
+            processing_started_at=nb + timedelta(seconds=2),
+        )
+        assert meta["turn_processing_delay_seconds"] == 2
+        assert "turn_processing_stale" not in meta
+        assert "turn_processing_delay_reason" not in meta
+
 
 class TestMakeUpgradeNoticeMessage:
     def test_upgrade_notice_metadata(self):

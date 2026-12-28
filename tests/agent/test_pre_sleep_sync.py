@@ -91,6 +91,7 @@ class TestMakePreSleepSyncMessage:
         assert msg.sender == "system"
         assert msg.priority == 5
         assert msg.not_before == nb
+        assert msg.timestamp == nb
         assert "[PRE-SLEEP SYNC]" in msg.content
 
     def test_metadata_has_pre_sleep_sync(self):

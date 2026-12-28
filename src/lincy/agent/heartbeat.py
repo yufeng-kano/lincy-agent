@@ -66,6 +66,9 @@ def make_heartbeat_message(
         priority=5,
         sender="system",
         metadata={"system": True, "recurring": True, "recur_spec": interval_spec},
+        # The event is the wake-up, not the enqueue: turn_timing measures delay
+        # from here, and an enqueue time marks every on-time heartbeat stale.
+        timestamp=heartbeat_time,
         not_before=not_before,
     )
 
@@ -78,6 +81,7 @@ def make_pre_sleep_sync_message(*, not_before: datetime) -> InboundMessage:
         priority=5,
         sender="system",
         metadata={"system": True, "pre_sleep_sync": True},
+        timestamp=tz_localise(not_before),
         not_before=not_before,
     )
 

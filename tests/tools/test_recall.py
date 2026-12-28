@@ -211,6 +211,19 @@ def test_read_file_renders_transcript_lines(tmp_path: Path):
     assert "3:" not in out
 
 
+def test_transcript_line_with_unicode_separator_stays_one_entry(tmp_path: Path):
+    root = _workspace(tmp_path)
+    rel = f"session/brain/{SESSION_ID}/transcript.jsonl"
+    with (root / rel).open("a", encoding="utf-8") as fh:
+        fh.write(_line("user", "first\u2028needle", ts="2026-11-05T15:00:00+08:00") + "\n")
+    registry = build_recall_registry(root)
+
+    assert "needle" in _run(registry, "grep", pattern="needle")
+    out = _run(registry, "read_file", path=rel, offset=5, limit=1)
+    assert out.startswith(f"{rel} lines 5-5 of 5")
+    assert "needle" in out
+
+
 def test_read_file_reads_markdown_and_rejects_dumps(tmp_path: Path):
     registry = build_recall_registry(_workspace(tmp_path))
 

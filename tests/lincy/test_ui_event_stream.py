@@ -178,6 +178,13 @@ def test_store_recent_events_skips_malformed_lines(tmp_path):
     assert store.recent_events(50) == [good]
 
 
+def test_store_recent_events_keeps_unicode_line_separators(tmp_path):
+    store = UiEventStore(tmp_path / "events.jsonl")
+    event = store.append(serialize_ui_event(WarningEvent(timestamp=TS, message="a\u2028b"), seq=1))
+
+    assert store.recent_events(50) == [event]
+
+
 def test_store_rotate_on_start_moves_previous_file_and_restarts_seq(tmp_path):
     path = tmp_path / "events.jsonl"
     store = UiEventStore(path)
