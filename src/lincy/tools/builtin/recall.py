@@ -472,7 +472,10 @@ def _grep_transcript(
     ``_literal_terms``) skips lines whose raw text rules a match out.
     """
     try:
-        raw_lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+        # Not splitlines(): it also breaks on U+2028 inside JSON strings.
+        raw_lines = (
+            target.read_text(encoding="utf-8", errors="replace").removesuffix("\n").split("\n")
+        )
     except OSError:
         return []
     rendered: dict[int, str | None] = {}
@@ -628,7 +631,10 @@ def _make_read_file(agent_os_dir: Path) -> Callable[..., str]:
         limit = max(1, int(limit))
         if rel.suffix != ".jsonl":
             return base_read_file(str(target), offset=offset, limit=limit)
-        raw_lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+        # Not splitlines(): it also breaks on U+2028 inside JSON strings.
+        raw_lines = (
+            target.read_text(encoding="utf-8", errors="replace").removesuffix("\n").split("\n")
+        )
         start = offset - 1
         chunk = raw_lines[start:start + limit]
         out = [f"{rel} lines {start + 1}-{start + len(chunk)} of {len(raw_lines)}"]

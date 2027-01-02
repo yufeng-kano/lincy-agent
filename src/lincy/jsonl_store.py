@@ -42,7 +42,8 @@ class JsonlStore(Generic[ModelT]):
         bounded_limit = max(1, min(limit, self.max_recent_limit))
         records: list[ModelT] = []
         skipped = 0
-        for raw in self.path.read_text(encoding="utf-8").splitlines():
+        # Not splitlines(): it also breaks on U+2028 inside JSON strings.
+        for raw in self.path.read_text(encoding="utf-8").split("\n"):
             line = raw.strip()
             if not line:
                 continue

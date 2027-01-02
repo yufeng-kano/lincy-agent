@@ -128,6 +128,8 @@ Priority（數字小者先處理）：真人 direct channel inbound（Discord、
 
 `InboundMessage.timestamp` 代表原始事件時間，retry 或 delayed promotion 時不覆寫。
 
+預定在未來觸發的訊息（heartbeat、pre-sleep sync、`[SCHEDULED]`、`[TASK DUE]`），事件時間是預定觸發時間 `not_before`，不是排入 queue 的時間；否則準時的 turn 也會附上 stale 提示。
+
 為了避免晚到的 turn 重播過時內容，runtime 在該輪附加（`src/lincy/turn_timing.py`、`agent/turn_overlay.py`）：
 
 - `current_local_time`：本次實際開始處理的時間

@@ -182,3 +182,15 @@ class TestDiscordHistoryStore:
         p2 = store.make_media_path("c1", "m1", "img.png")
         assert p2 != p1
         assert p2.name.startswith("img_")
+
+    def test_read_events_keeps_unicode_line_separators(self, tmp_path, caplog):
+        store = DiscordHistoryStore(tmp_path)
+        text = "one\u2028two\u2029three\x85four"
+        store.append_message_create(
+            channel_id="c1", event={"message_id": "1", "raw_content": text},
+        )
+        store.append_message_create(
+            channel_id="c1", event={"message_id": "2", "raw_content": "next"},
+        )
+        assert [e["raw_content"] for e in store.read_events("c1")] == [text, "next"]
+        assert "corrupt" not in caplog.text

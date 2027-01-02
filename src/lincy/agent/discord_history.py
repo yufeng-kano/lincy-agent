@@ -274,7 +274,9 @@ class DiscordHistoryStore:
         if not path.exists():
             return []
         events: list[dict[str, Any]] = []
-        for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        # Not splitlines(): it also breaks on U+2028, which json.dumps leaves
+        # unescaped inside message text.
+        for lineno, raw in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
             line = raw.strip()
             if not line:
                 continue
