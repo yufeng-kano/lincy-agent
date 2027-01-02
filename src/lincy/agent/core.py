@@ -1389,6 +1389,7 @@ class AgentCore:
             return
 
         logger.info("Daily maintenance started")
+        run_date = tz_now().date()
         try:
             # The state file is rewritten in place. Archive the last version
             # of the day it was written on first: the debt refresh below
@@ -1455,7 +1456,7 @@ class AgentCore:
 
             # Mark scheduler so it doesn't re-trigger today
             if self._maintenance_scheduler:
-                self._maintenance_scheduler.mark_done()
+                self._maintenance_scheduler.mark_done(run_date)
 
             self.console.print_info("Daily maintenance completed.")
         except Exception as e:
@@ -1736,6 +1737,9 @@ class AgentCore:
                     self.graceful_exit()
                     return ExitReason.RESTART
                 if isinstance(msg, MaintenanceSentinel):
+                    if self._maintenance_scheduler.completed_today():
+                        logger.info("Maintenance already completed today, dropping queued retry")
+                        continue
                     if self._queue.pending_inbound_count() == 0:
                         self._perform_maintenance()
                     continue
