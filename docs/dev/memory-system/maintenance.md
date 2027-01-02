@@ -2,7 +2,7 @@
 
 ## 每日維護
 
-`MaintenanceScheduler`（`src/lincy/agent/maintenance.py`）每分鐘檢查一次：本地時間落在 `maintenance.daily_hour`（3）到 `latest_hour`（6）之間、今天還沒跑，就把 `MaintenanceSentinel` 放進 queue，之後每 `retry_interval_minutes`（10）再放一次。agent 取出 sentinel 時 queue 裡沒有其他 inbound 才執行；過了 `latest_hour` 當天就跳過。
+`MaintenanceScheduler`（`src/lincy/agent/maintenance.py`）每分鐘檢查一次：本地時間落在 `maintenance.daily_hour`（3）到 `latest_hour`（6）之間、今天還沒跑，就把 `MaintenanceSentinel` 放進 queue，之後每 `retry_interval_minutes`（10）再放一次。agent 取出 sentinel 時 queue 裡沒有其他 inbound 才執行；過了 `latest_hour` 當天就跳過。維護本身超過重試間隔時，執行期間會再放進一個 sentinel，所以取出時若 `completed_today()` 為真就直接丟棄，避免整套重跑；維護失敗不算完成，仍會重試。
 
 `AgentCore._perform_maintenance()`（`src/lincy/agent/core.py`）依序執行，每步失敗只記 warning，不擋後面的步驟：
 
